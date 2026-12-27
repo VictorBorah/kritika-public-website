@@ -23,7 +23,8 @@ import {
   MessageSquare,
   ShoppingCart,
   User as UserIcon,
-  LogOut
+  LogOut,
+  Search
 } from "lucide-react";
 
 interface NavbarProps {
@@ -33,9 +34,10 @@ interface NavbarProps {
 export default function Navbar({ onOpenEnquiry }: NavbarProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeDropdown, setActiveDropdown] = useState<"products" | "company" | null>(null);
+  const [activeDropdown, setActiveDropdown] = useState<"products" | "company" | "financing" | null>(null);
   const [mobileProductsOpen, setMobileProductsOpen] = useState(true);
   const [mobileCompanyOpen, setMobileCompanyOpen] = useState(true);
+  const [mobileFinancingOpen, setMobileFinancingOpen] = useState(true);
   
   const dropdownTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const pathname = usePathname();
@@ -61,7 +63,7 @@ export default function Navbar({ onOpenEnquiry }: NavbarProps) {
   }, [mobileMenuOpen]);
 
   // Dropdown hover handlers with slight delay to prevent jitter
-  const handleMouseEnter = (menu: "products" | "company") => {
+  const handleMouseEnter = (menu: "products" | "company" | "financing") => {
     if (dropdownTimeoutRef.current) {
       clearTimeout(dropdownTimeoutRef.current);
       dropdownTimeoutRef.current = null;
@@ -77,6 +79,7 @@ export default function Navbar({ onOpenEnquiry }: NavbarProps) {
 
   const isProductsActive = pathname.startsWith("/products");
   const isDocumentsActive = pathname.startsWith("/documents") || pathname.startsWith("/legal-documents");
+  const isFinancingActive = pathname.startsWith("/check-loan");
   const isCartActive = pathname.startsWith("/cart");
 
   return (
@@ -326,14 +329,78 @@ export default function Navbar({ onOpenEnquiry }: NavbarProps) {
                 )}
               </div>
 
-              {/* 4. Financing */}
-              <Link
-                href={isHomePage ? "#financing" : "/#financing"}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 font-mono tracking-wide text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1.5"
+              {/* 4. Financing (Multi-item Dropdown: Process, Check Loan) */}
+              <div
+                className="relative"
+                onMouseEnter={() => handleMouseEnter("financing")}
+                onMouseLeave={handleMouseLeave}
               >
-                <BadgePercent className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Financing</span>
-              </Link>
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(activeDropdown === "financing" ? null : "financing")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 font-mono tracking-wide flex items-center gap-1.5 cursor-pointer ${
+                    activeDropdown === "financing" || isFinancingActive
+                      ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
+                      : "text-slate-300 hover:text-white hover:bg-white/5"
+                  }`}
+                  aria-expanded={activeDropdown === "financing"}
+                >
+                  <BadgePercent className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Financing</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      activeDropdown === "financing" ? "rotate-180 text-cyan-300" : "text-slate-400"
+                    }`}
+                  />
+                </button>
+
+                {activeDropdown === "financing" && (
+                  <div
+                    className="absolute top-full left-0 mt-2 w-72 rounded-2xl bg-[#070C18]/95 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150"
+                  >
+                    <Link
+                      href={isHomePage ? "#financing" : "/#financing"}
+                      onClick={() => setActiveDropdown(null)}
+                      className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-white/5 transition group"
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <BadgePercent className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-white group-hover:text-cyan-300 transition-colors">
+                          Process
+                        </div>
+                        <span className="text-[10px] text-slate-400 block leading-tight mt-0.5">
+                          4-step vehicle financing assistance workflow
+                        </span>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/check-loan"
+                      onClick={() => setActiveDropdown(null)}
+                      className={`flex items-start gap-3 p-2.5 rounded-xl hover:bg-white/5 transition group ${
+                        isFinancingActive ? "bg-cyan-500/10 border border-cyan-400/30" : ""
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-400/30 text-cyan-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <Search className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-white group-hover:text-cyan-300 transition-colors flex items-center gap-1.5">
+                          <span>Check Loan</span>
+                          <span className="text-[8px] px-1 py-0.2 rounded font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            OTP
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 block leading-tight mt-0.5">
+                          Verify via Aadhaar &amp; mobile OTP to view active loan
+                        </span>
+                      </div>
+                    </Link>
+                  </div>
+                )}
+              </div>
 
               {/* 5. Contact */}
               <Link
@@ -595,18 +662,46 @@ export default function Navbar({ onOpenEnquiry }: NavbarProps) {
                   )}
                 </div>
 
-                {/* Financing */}
-                <Link
-                  href={isHomePage ? "#financing" : "/#financing"}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:text-cyan-400 hover:bg-white/5 transition"
-                >
-                  <div className="flex items-center gap-2">
-                    <BadgePercent className="w-4 h-4 text-emerald-400" />
-                    <span>Financing</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500" />
-                </Link>
+                {/* Financing Collapsible Group */}
+                <div className="rounded-xl border border-white/5 bg-white/[0.02] overflow-hidden my-1">
+                  <button
+                    onClick={() => setMobileFinancingOpen(!mobileFinancingOpen)}
+                    className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-white hover:bg-white/5 transition"
+                  >
+                    <div className="flex items-center gap-2">
+                      <BadgePercent className="w-4 h-4 text-emerald-400" />
+                      <span>Financing</span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform ${
+                        mobileFinancingOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {mobileFinancingOpen && (
+                    <div className="pl-6 pr-2 py-1 space-y-1 border-t border-white/5 bg-black/20">
+                      <Link
+                        href={isHomePage ? "#financing" : "/#financing"}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="block px-3 py-2 rounded-lg text-xs font-mono text-slate-300 hover:text-white hover:bg-white/5 transition"
+                      >
+                        • Process
+                      </Link>
+                      <Link
+                        href="/check-loan"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`block px-3 py-2 rounded-lg text-xs font-mono transition ${
+                          isFinancingActive
+                            ? "text-cyan-300 font-bold bg-cyan-500/10"
+                            : "text-slate-300 hover:text-white hover:bg-white/5"
+                        }`}
+                      >
+                        • Check Loan
+                      </Link>
+                    </div>
+                  )}
+                </div>
 
                 {/* Contact */}
                 <Link
