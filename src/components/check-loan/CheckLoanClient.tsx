@@ -10,20 +10,92 @@ import {
   ArrowLeft,
   BadgeCheck,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
+  CreditCard,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   IndianRupee,
   KeyRound,
+  Link2,
   Loader2,
   Phone,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
+  X,
 } from "lucide-react";
+
+interface PublicPaymentLinkInfo {
+  linkId: string;
+  cfLinkId?: string | null;
+  orderId?: string | null;
+  shortUrl: string;
+  amount: number;
+  principalOutstanding: number;
+  bounceTotal: number;
+  linkScope: string;
+  coveredBounceIds?: string[];
+  isCombined?: boolean;
+  needsAmountRefresh?: boolean;
+  expiresAt?: string | null;
+  linkStatus?: string;
+  environment?: string | null;
+}
+
+interface PublicBounceChargeItem {
+  bounceId: string;
+  repaymentId: string;
+  emiNumber?: number | null;
+  assessmentMonth?: string | null;
+  amount: number;
+  outstandingAmount: number;
+  bounceStatus: string;
+  parentEmiPaid?: boolean;
+  activePaymentLink?: PublicPaymentLinkInfo | null;
+}
+
+interface PublicRepaymentScheduleRow {
+  repaymentId: string;
+  loanId: string;
+  emiNumber: number;
+  scheduledDate?: string | null;
+  scheduledAmount: number;
+  principalComponent: number;
+  interestComponent: number;
+  amountPaid: number;
+  outstandingAmount: number;
+  emiStatus: string;
+  isPaid: boolean;
+  isSkipped: boolean;
+  isAdvancePaidMandateSkipped: boolean;
+  isDeferredSkipped: boolean;
+  skipReason?: string | null;
+  awaitingMandate: boolean;
+  mandateStatus?: string;
+  paidOn?: string | null;
+  lateFeeApplied: number;
+  unpaidBounceTotal: number;
+  totalPayableNow: number;
+  unpaidBounces: Array<{
+    bounceId: string;
+    assessmentMonth?: string | null;
+    amount: number;
+    outstandingAmount: number;
+    bounceStatus: string;
+    activePaymentLink?: PublicPaymentLinkInfo | null;
+  }>;
+  activePaymentLink?: PublicPaymentLinkInfo | null;
+  activeBounceLink?: PublicPaymentLinkInfo | null;
+  canPayNow: boolean;
+  canPayBounceNow: boolean;
+}
 
 interface ActiveLoanSummary {
   loanId: string;
@@ -45,15 +117,23 @@ interface ActiveLoanSummary {
   totalEmis: number;
   paidEmisCount: number;
   remainingEmisCount: number;
+  nextEmiRepaymentId?: string | null;
   nextEmiDueDate?: string | null;
   nextEmiAmount?: number | null;
   nextEmiNumber?: number | null;
+  nextEmiBounceTotal?: number;
+  nextEmiTotalPayable?: number | null;
+  nextEmiPaymentLink?: PublicPaymentLinkInfo | null;
+  nextEmiAwaitingMandate?: boolean;
+  pendingBounceCharges?: PublicBounceChargeItem[];
+  totalBounceOutstanding?: number;
   sanctionedAt?: string | null;
   disbursedAt?: string | null;
 }
 
 interface VerifiedCustomerLoansPayload {
   verified: boolean;
+  portalToken?: string;
   customer: {
     customerId: string | null;
     name: string;
@@ -64,6 +144,8 @@ interface VerifiedCustomerLoansPayload {
   };
   loans: ActiveLoanSummary[];
 }
+
+const PORTAL_SESSION_STORAGE_KEY = "kmf_check_loan_portal_session_v1";
 
 function getClientBackendBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_CLIENT_API_URL;
@@ -144,6 +226,26 @@ export default function CheckLoanClient() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpSuccessMsg, setOtpSuccessMsg] = useState<string | null>(null);
   const [verifiedLoanData, setVerifiedLoanData] = useState<VerifiedCustomerLoansPayload | null>(null);
+  const [portalToken, setPortalToken] = useState<string | null>(null);
+  const [activeEnvironment, setActiveEnvironment] = useState<string | null>(null);
+
+  // Entire Repayment Schedule modal & Cashfree Payment Link state (schedule hidden by default)
+  const [scheduleModalLoanId, setScheduleModalLoanId] = useState<string | null>(null);
+  const [scheduleRows, setScheduleRows] = useState<PublicRepaymentScheduleRow[]>([]);
+  const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [activeGatewayLink, setActiveGatewayLink] = useState<{
+    loanId: string;
+    label: string;
+    link: PublicPaymentLinkInfo;
+  } | null>(null);
+  const [verifyingLinkId, setVerifyingLinkId] = useState<string | null>(null);
+  const [paymentFeedback, setPaymentFeedback] = useState<{
+    type: "success" | "info" | "error";
+    message: string;
+  } | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   // Ensure mouse/touch release outside button always re-masks first 8 Aadhaar digits
   useEffect(() => {
@@ -175,6 +277,27 @@ export default function CheckLoanClient() {
     setModalOpen(true);
   };
 
+  const persistPortalSession = (token: string | null, payload: VerifiedCustomerLoansPayload | null, envName: string | null) => {
+    if (typeof window === "undefined") return;
+    try {
+      if (!token || !payload) {
+        window.sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+        return;
+      }
+      window.sessionStorage.setItem(
+        PORTAL_SESSION_STORAGE_KEY,
+        JSON.stringify({
+          portalToken: token,
+          verifiedLoanData: payload,
+          activeEnvironment: envName,
+          savedAtMs: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const resetDownstreamVerification = () => {
     setSearchMatch(null);
     setOtpChallengeId(null);
@@ -184,7 +307,124 @@ export default function CheckLoanClient() {
     setOtpError(null);
     setOtpSuccessMsg(null);
     setVerifiedLoanData(null);
+    setPortalToken(null);
+    setActiveEnvironment(null);
+    setScheduleModalLoanId(null);
+    setScheduleRows([]);
+    setScheduleError(null);
+    setActiveGatewayLink(null);
+    setPaymentFeedback(null);
+    persistPortalSession(null, null, null);
   };
+
+  // Handle ESC key and body scroll lock for Repayment Schedule modal
+  useEffect(() => {
+    if (!scheduleModalLoanId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setScheduleModalLoanId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "auto";
+    };
+  }, [scheduleModalLoanId]);
+
+  const verifyPaymentLinkById = async (linkId: string, tokenOverride?: string | null) => {
+    const token = tokenOverride || portalToken;
+    if (!token || !linkId) return;
+    setVerifyingLinkId(linkId);
+    setPaymentFeedback(null);
+    try {
+      const apiBase = getClientBackendBaseUrl();
+      const res = await fetch(`${apiBase}/api/v1/public/loans/payment-links/${encodeURIComponent(linkId)}/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const body = await res.json();
+      setVerifyingLinkId(null);
+
+      if (!res.ok || !body?.success || !body?.data) {
+        setPaymentFeedback({
+          type: "error",
+          message: body?.error || "Unable to verify Cashfree payment status right now.",
+        });
+        return;
+      }
+
+      if (body.data.loan) {
+        setVerifiedLoanData((prev) => {
+          if (!prev) return prev;
+          const updatedLoans = prev.loans.map((l) =>
+            l.loanId === body.data.loan.loanId ? body.data.loan : l
+          );
+          const nextPayload = { ...prev, loans: updatedLoans };
+          persistPortalSession(token, nextPayload, body.environment || activeEnvironment);
+          return nextPayload;
+        });
+      }
+      if (Array.isArray(body.data.schedule) && (!scheduleModalLoanId || scheduleModalLoanId === body.data.loanId)) {
+        setScheduleRows(body.data.schedule);
+      }
+
+      if (body.data.paid) {
+        setActiveGatewayLink(null);
+        setPaymentFeedback({
+          type: "success",
+          message: body.data.discrepancyLogged
+            ? "Payment confirmed on Cashfree and logged for reconciliation."
+            : "Payment confirmed via Cashfree! That EMI is settled and its e-Mandate debit for the month has been automatically skipped.",
+        });
+      } else {
+        setPaymentFeedback({
+          type: "info",
+          message: `Cashfree payment link status is currently ${body.data.linkStatus || "ACTIVE"}. Complete payment on the Cashfree page and click Verify again.`,
+        });
+      }
+    } catch (err: any) {
+      setVerifyingLinkId(null);
+      setPaymentFeedback({
+        type: "error",
+        message: err?.message || "Network error while verifying payment status.",
+      });
+    }
+  };
+
+  // Restore verified session on Cashfree Payment Link return_url redirect (?verify_link_id=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      // 45-min JWT expiry match
+      if (!parsed?.portalToken || !parsed?.verifiedLoanData || Date.now() - Number(parsed.savedAtMs || 0) > 44 * 60 * 1000) {
+        window.sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+        return;
+      }
+      setPortalToken(parsed.portalToken);
+      setVerifiedLoanData(parsed.verifiedLoanData);
+      if (parsed.activeEnvironment) setActiveEnvironment(parsed.activeEnvironment);
+
+      const params = new URLSearchParams(window.location.search);
+      const returnLinkId = params.get("verify_link_id") || params.get("link_id");
+      if (returnLinkId) {
+        params.delete("verify_link_id");
+        const cleanQs = params.toString();
+        const nextUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+        verifyPaymentLinkById(returnLinkId, parsed.portalToken);
+      }
+    } catch {
+      // ignore invalid session payload
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSegmentChange = (idx: 0 | 1 | 2, rawValue: string) => {
     const clean = rawValue.replace(/\D/g, "");
@@ -366,11 +606,210 @@ export default function CheckLoanClient() {
         return;
       }
 
+      const token = body.data.portalToken || null;
+      const envName = body.environment || null;
+      setPortalToken(token);
+      setActiveEnvironment(envName);
       setVerifiedLoanData(body.data);
+      persistPortalSession(token, body.data, envName);
       setOtpSuccessMsg("OTP verified successfully. Active loan details loaded.");
     } catch (err: any) {
       setVerifyingOtp(false);
       setOtpError(err?.message || "Unable to verify OTP. Please try again.");
+    }
+  };
+
+  const buildPublicReturnUrl = (linkPlaceholder = "") => {
+    if (typeof window === "undefined") return undefined;
+    const base = `${window.location.origin}/check-loan/`;
+    return linkPlaceholder ? `${base}?verify_link_id=${encodeURIComponent(linkPlaceholder)}` : `${base}?verify_link_id={link_id}`;
+  };
+
+  const handleOpenScheduleModal = async (loan: ActiveLoanSummary) => {
+    if (!portalToken) return;
+    setScheduleModalLoanId(loan.loanId);
+    setScheduleError(null);
+    setLoadingSchedule(true);
+    try {
+      const apiBase = getClientBackendBaseUrl();
+      const res = await fetch(`${apiBase}/api/v1/public/loans/${encodeURIComponent(loan.loanId)}/schedule`, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+      });
+      const body = await res.json();
+      setLoadingSchedule(false);
+      if (!res.ok || !body?.success || !body?.data) {
+        setScheduleError(body?.error || "Unable to load full repayment schedule.");
+        return;
+      }
+      setScheduleRows(Array.isArray(body.data.schedule) ? body.data.schedule : []);
+      if (body.data.loan) {
+        setVerifiedLoanData((prev) => {
+          if (!prev) return prev;
+          const updatedLoans = prev.loans.map((l) =>
+            l.loanId === body.data.loan.loanId ? body.data.loan : l
+          );
+          const nextPayload = { ...prev, loans: updatedLoans };
+          persistPortalSession(portalToken, nextPayload, body.environment || activeEnvironment);
+          return nextPayload;
+        });
+      }
+    } catch (err: any) {
+      setLoadingSchedule(false);
+      setScheduleError(err?.message || "Network error while loading repayment schedule.");
+    }
+  };
+
+  const handleOpenGatewayUrl = (loanId: string, label: string, link: PublicPaymentLinkInfo, openImmediately = true) => {
+    setActiveGatewayLink({ loanId, label, link });
+    setPaymentFeedback({
+      type: "info",
+      message: `Cashfree Payment Gateway ready for ${label} (${formatInr(link.amount)}). Complete payment in Cashfree and click Verify Payment.`,
+    });
+    if (openImmediately && typeof window !== "undefined") {
+      try {
+        window.open(link.shortUrl, "_blank", "noopener,noreferrer");
+      } catch {
+        // Fallback button in activeGatewayLink banner remains clickable without popup blocking
+      }
+    }
+  };
+
+  const handlePayEmiNow = async (
+    loanId: string,
+    repaymentId: string,
+    emiNumber?: number | null,
+    existingLink?: PublicPaymentLinkInfo | null
+  ) => {
+    if (!portalToken) return;
+    const label = emiNumber ? `EMI #${emiNumber}` : "EMI Installment";
+
+    // If an exact-amount active link already exists, open Cashfree Gateway directly in user gesture
+    if (existingLink && existingLink.shortUrl && !existingLink.needsAmountRefresh) {
+      handleOpenGatewayUrl(loanId, label, existingLink, true);
+      return;
+    }
+
+    setBusyActionId(repaymentId);
+    setPaymentFeedback(null);
+    setScheduleError(null);
+    try {
+      const apiBase = getClientBackendBaseUrl();
+      const res = await fetch(
+        `${apiBase}/api/v1/public/loans/${encodeURIComponent(loanId)}/emis/${encodeURIComponent(repaymentId)}/payment-link`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Authorization: `Bearer ${portalToken}`,
+          },
+          body: JSON.stringify({ returnUrl: buildPublicReturnUrl() }),
+        }
+      );
+      const body = await res.json();
+      setBusyActionId(null);
+      if (!res.ok || !body?.success || !body?.data) {
+        const msg = body?.error || "Unable to create Cashfree payment link for this EMI.";
+        setPaymentFeedback({ type: "error", message: msg });
+        if (scheduleModalLoanId) setScheduleError(msg);
+        return;
+      }
+
+      const createdLink: PublicPaymentLinkInfo = body.data;
+      handleOpenGatewayUrl(loanId, label, createdLink, true);
+
+      // Refresh schedule & card summary so new active link is visible immediately
+      const targetLoan = verifiedLoanData?.loans.find((l) => l.loanId === loanId);
+      if (targetLoan) {
+        handleOpenScheduleModalIfOpen(loanId, createdLink, repaymentId);
+      }
+    } catch (err: any) {
+      setBusyActionId(null);
+      setPaymentFeedback({
+        type: "error",
+        message: err?.message || "Network error while generating Cashfree payment link.",
+      });
+    }
+  };
+
+  const handleOpenScheduleModalIfOpen = (loanId: string, createdLink: PublicPaymentLinkInfo, repaymentId: string) => {
+    setScheduleRows((prev) =>
+      prev.map((row) => (row.repaymentId === repaymentId ? { ...row, activePaymentLink: createdLink } : row))
+    );
+    setVerifiedLoanData((prev) => {
+      if (!prev) return prev;
+      const updated = prev.loans.map((l) =>
+        l.loanId === loanId && l.nextEmiRepaymentId === repaymentId
+          ? { ...l, nextEmiPaymentLink: createdLink }
+          : l
+      );
+      const nextPayload = { ...prev, loans: updated };
+      persistPortalSession(portalToken, nextPayload, activeEnvironment);
+      return nextPayload;
+    });
+  };
+
+  const handlePayBounceNow = async (
+    loanId: string,
+    bounceId: string,
+    label = "Bounce Charge",
+    existingLink?: PublicPaymentLinkInfo | null
+  ) => {
+    if (!portalToken) return;
+    if (existingLink && existingLink.shortUrl) {
+      handleOpenGatewayUrl(loanId, label, existingLink, true);
+      return;
+    }
+
+    setBusyActionId(bounceId);
+    setPaymentFeedback(null);
+    setScheduleError(null);
+    try {
+      const apiBase = getClientBackendBaseUrl();
+      const res = await fetch(
+        `${apiBase}/api/v1/public/loans/${encodeURIComponent(loanId)}/bounces/${encodeURIComponent(bounceId)}/payment-link`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Authorization: `Bearer ${portalToken}`,
+          },
+          body: JSON.stringify({ returnUrl: buildPublicReturnUrl() }),
+        }
+      );
+      const body = await res.json();
+      setBusyActionId(null);
+      if (!res.ok || !body?.success || !body?.data) {
+        const msg = body?.error || "Unable to create Cashfree payment link for bounce charge.";
+        setPaymentFeedback({ type: "error", message: msg });
+        return;
+      }
+      handleOpenGatewayUrl(loanId, label, body.data, true);
+      if (scheduleModalLoanId === loanId) {
+        const loanObj = verifiedLoanData?.loans.find((l) => l.loanId === loanId);
+        if (loanObj) handleOpenScheduleModal(loanObj);
+      }
+    } catch (err: any) {
+      setBusyActionId(null);
+      setPaymentFeedback({
+        type: "error",
+        message: err?.message || "Network error while generating bounce charge payment link.",
+      });
+    }
+  };
+
+  const handleCopyLinkUrl = async (link: PublicPaymentLinkInfo) => {
+    try {
+      await navigator.clipboard?.writeText(link.shortUrl);
+      setCopiedLinkId(link.linkId);
+      setTimeout(() => setCopiedLinkId((prev) => (prev === link.linkId ? null : prev)), 2000);
+    } catch {
+      // ignore clipboard restrictions
     }
   };
 
@@ -723,22 +1162,268 @@ export default function CheckLoanClient() {
                         </div>
                       </div>
 
-                      {loan.nextEmiDueDate && (
-                        <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 text-cyan-200 font-mono">
-                            <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
-                            <span>
-                              Next EMI #{loan.nextEmiNumber} Due:{" "}
-                              <strong className="text-white">{formatDmyDate(loan.nextEmiDueDate)}</strong>
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 font-mono font-bold text-white">
-                            <IndianRupee className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>{formatInr(loan.nextEmiAmount)}</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                          </div>
+                      {paymentFeedback && (
+                        <div
+                          className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                            paymentFeedback.type === "success"
+                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                              : paymentFeedback.type === "error"
+                                ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                                : "bg-cyan-500/10 border-cyan-400/30 text-cyan-200"
+                          }`}
+                        >
+                          {paymentFeedback.type === "success" ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                          ) : paymentFeedback.type === "error" ? (
+                            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                          ) : (
+                            <CreditCard className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                          )}
+                          <span>{paymentFeedback.message}</span>
                         </div>
                       )}
+
+                      {activeGatewayLink && activeGatewayLink.loanId === loan.loanId && (
+                        <div className="p-3.5 rounded-xl bg-gradient-to-r from-cyan-500/15 via-emerald-500/10 to-cyan-500/10 border border-cyan-400/35 space-y-2.5 text-xs">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 font-mono font-bold text-cyan-200">
+                              <CreditCard className="w-4 h-4 text-cyan-400 shrink-0" />
+                              <span>
+                                Cashfree Gateway Ready • {activeGatewayLink.label} •{" "}
+                                <strong className="text-white">{formatInr(activeGatewayLink.link.amount)}</strong>
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <a
+                                href={activeGatewayLink.link.shortUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Open Cashfree Checkout</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => verifyPaymentLinkById(activeGatewayLink.link.linkId)}
+                                disabled={verifyingLinkId === activeGatewayLink.link.linkId}
+                                className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-white/10 hover:bg-white/15 text-white border border-white/15 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={`w-3.5 h-3.5 ${
+                                    verifyingLinkId === activeGatewayLink.link.linkId ? "animate-spin" : ""
+                                  }`}
+                                />
+                                <span>Verify Payment Status</span>
+                              </button>
+                            </div>
+                          </div>
+                          {activeGatewayLink.link.isCombined && (
+                            <p className="text-[11px] font-mono text-amber-300">
+                              Includes Principal EMI ({formatInr(activeGatewayLink.link.principalOutstanding)}) + Unpaid Bounce Charge ({formatInr(activeGatewayLink.link.bounceTotal)}).
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {loan.nextEmiDueDate && (
+                        <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25 space-y-3 text-xs">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-cyan-200 font-mono">
+                              <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
+                              <span>
+                                Next EMI #{loan.nextEmiNumber} Due:{" "}
+                                <strong className="text-white">{formatDmyDate(loan.nextEmiDueDate)}</strong>
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap font-mono font-bold text-white">
+                              <span className="inline-flex items-center gap-1">
+                                <IndianRupee className="w-3.5 h-3.5 text-emerald-400" />
+                                {formatInr(loan.nextEmiTotalPayable ?? loan.nextEmiAmount)}
+                              </span>
+                              {(loan.nextEmiBounceTotal || 0) > 0 && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                                  Principal {formatInr(loan.nextEmiAmount)} + Bounce {formatInr(loan.nextEmiBounceTotal)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Active Payment Link for Next Upcoming EMI (or On-Demand Pay Now button) */}
+                          {!loan.nextEmiAwaitingMandate && loan.nextEmiRepaymentId && (
+                            <div className="pt-2.5 border-t border-cyan-400/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              {loan.nextEmiPaymentLink && !loan.nextEmiPaymentLink.needsAmountRefresh ? (
+                                <>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-emerald-300">
+                                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {loan.nextEmiPaymentLink.isCombined
+                                          ? "Active Combined Payment Link (EMI + Bounce Charge)"
+                                          : "Active Payment Link Available"}
+                                      </span>
+                                    </div>
+                                    <a
+                                      href={loan.nextEmiPaymentLink.shortUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() =>
+                                        handleOpenGatewayUrl(
+                                          loan.loanId,
+                                          `EMI #${loan.nextEmiNumber}`,
+                                          loan.nextEmiPaymentLink!,
+                                          false
+                                        )
+                                      }
+                                      className="block truncate font-mono text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+                                    >
+                                      {loan.nextEmiPaymentLink.shortUrl}
+                                    </a>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyLinkUrl(loan.nextEmiPaymentLink!)}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 inline-flex items-center gap-1 cursor-pointer"
+                                      title="Copy Cashfree Payment Link"
+                                    >
+                                      {copiedLinkId === loan.nextEmiPaymentLink.linkId ? (
+                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>{copiedLinkId === loan.nextEmiPaymentLink.linkId ? "Copied" : "Copy"}</span>
+                                    </button>
+                                    <a
+                                      href={loan.nextEmiPaymentLink.shortUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() =>
+                                        handleOpenGatewayUrl(
+                                          loan.loanId,
+                                          `EMI #${loan.nextEmiNumber}`,
+                                          loan.nextEmiPaymentLink!,
+                                          false
+                                        )
+                                      }
+                                      className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 shadow-sm shadow-cyan-500/20"
+                                    >
+                                      <CreditCard className="w-3.5 h-3.5" />
+                                      <span>Pay via Cashfree</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="text-[11px] font-mono text-slate-300">
+                                    {loan.nextEmiPaymentLink?.needsAmountRefresh
+                                      ? "Bounce charge added — refresh & pay combined EMI + Bounce link via Cashfree."
+                                      : "Pay this upcoming EMI in advance via Cashfree (UPI, Card, Netbanking)."}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handlePayEmiNow(loan.loanId, loan.nextEmiRepaymentId!, loan.nextEmiNumber)
+                                    }
+                                    disabled={busyActionId === loan.nextEmiRepaymentId}
+                                    className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {busyActionId === loan.nextEmiRepaymentId ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <CreditCard className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {busyActionId === loan.nextEmiRepaymentId ? "Preparing Gateway..." : "Pay Now"}
+                                    </span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Standalone Unpaid Bounce Charges on Paid Past EMIs */}
+                      {Array.isArray(loan.pendingBounceCharges) &&
+                        loan.pendingBounceCharges.filter((b) => b.parentEmiPaid).length > 0 && (
+                          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono font-bold text-rose-300 uppercase tracking-wider">
+                                Pending Bounce Charges
+                              </span>
+                              <span className="text-[11px] font-mono text-rose-200">
+                                Separate Bounce Links Available
+                              </span>
+                            </div>
+                            <div className="space-y-2">
+                              {loan.pendingBounceCharges
+                                .filter((b) => b.parentEmiPaid)
+                                .map((b) => (
+                                  <div
+                                    key={b.bounceId}
+                                    className="p-2.5 rounded-lg bg-[#030508]/60 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                  >
+                                    <div className="space-y-0.5">
+                                      <div className="font-mono font-bold text-white">
+                                        Bounce Fee {b.emiNumber ? `(EMI #${b.emiNumber})` : ""} •{" "}
+                                        <span className="text-rose-300">{formatInr(b.outstandingAmount)}</span>
+                                      </div>
+                                      {b.activePaymentLink?.shortUrl && (
+                                        <a
+                                          href={b.activePaymentLink.shortUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="block truncate font-mono text-[11px] text-cyan-300 underline"
+                                        >
+                                          {b.activePaymentLink.shortUrl}
+                                        </a>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handlePayBounceNow(
+                                          loan.loanId,
+                                          b.bounceId,
+                                          `Bounce Fee (EMI #${b.emiNumber || ""})`,
+                                          b.activePaymentLink
+                                        )
+                                      }
+                                      disabled={busyActionId === b.bounceId}
+                                      className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-rose-500 hover:bg-rose-400 text-white transition inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                                    >
+                                      {busyActionId === b.bounceId ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>
+                                        {b.activePaymentLink?.shortUrl ? "Pay Bounce via Cashfree" : "Pay Bounce Charge"}
+                                      </span>
+                                    </button>
+                                  </div>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Action Footer: See entire repayment schedule (Modal trigger, hidden by default) */}
+                      <div className="pt-1 flex items-center justify-between gap-3 flex-wrap">
+                        <span className="text-[11px] font-mono text-slate-400">
+                          Remaining installments: <strong className="text-slate-200">{loan.remainingEmisCount}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenScheduleModal(loan)}
+                          className="px-4 py-2 rounded-xl text-xs font-mono font-bold bg-white/5 hover:bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 hover:border-cyan-400/60 transition inline-flex items-center gap-2 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>See entire repayment schedule</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -747,6 +1432,353 @@ export default function CheckLoanClient() {
           </div>
         </div>
       </main>
+
+      {/* Full Repayment Schedule Modal (Hidden by Default) */}
+      {scheduleModalLoanId && verifiedLoanData && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="entire-repayment-schedule-title"
+          onClick={() => setScheduleModalLoanId(null)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-3xl bg-[#070C18] border border-white/15 text-slate-100 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const modalLoan = verifiedLoanData.loans.find((l) => l.loanId === scheduleModalLoanId) || null;
+              return (
+                <>
+                  {/* Modal Header */}
+                  <div className="px-5 sm:px-6 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#050912]">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2
+                          id="entire-repayment-schedule-title"
+                          className="text-base sm:text-lg font-black font-heading text-white"
+                        >
+                          Repayment Schedule — {scheduleModalLoanId}
+                        </h2>
+                        {activeEnvironment && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">
+                            {activeEnvironment}
+                          </span>
+                        )}
+                      </div>
+                      {modalLoan && (
+                        <p className="text-xs font-mono text-slate-400 mt-0.5 truncate">
+                          {modalLoan.planName} • {modalLoan.tenureMonths}M Tenure • Paid {modalLoan.paidEmisCount}/{modalLoan.totalEmis} • Outstanding{" "}
+                          <span className="text-amber-300 font-bold">{formatInr(modalLoan.outstandingAmount)}</span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {modalLoan && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenScheduleModal(modalLoan)}
+                          disabled={loadingSchedule}
+                          className="px-3 py-1.5 rounded-xl text-xs font-mono bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${loadingSchedule ? "animate-spin" : ""}`} />
+                          <span className="hidden sm:inline">Refresh</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setScheduleModalLoanId(null)}
+                        aria-label="Close repayment schedule modal"
+                        className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Modal Body */}
+                  <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+                    {paymentFeedback && (
+                      <div
+                        className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                          paymentFeedback.type === "success"
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                            : paymentFeedback.type === "error"
+                              ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                              : "bg-cyan-500/10 border-cyan-400/30 text-cyan-200"
+                        }`}
+                      >
+                        {paymentFeedback.type === "success" ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        ) : paymentFeedback.type === "error" ? (
+                          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        ) : (
+                          <CreditCard className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        )}
+                        <span>{paymentFeedback.message}</span>
+                      </div>
+                    )}
+
+                    {activeGatewayLink && activeGatewayLink.loanId === scheduleModalLoanId && (
+                      <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-500/15 via-emerald-500/10 to-cyan-500/10 border border-cyan-400/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div className="space-y-1 min-w-0">
+                          <div className="font-mono font-bold text-cyan-200">
+                            Cashfree Checkout Link Ready • {activeGatewayLink.label} •{" "}
+                            <span className="text-white">{formatInr(activeGatewayLink.link.amount)}</span>
+                          </div>
+                          <a
+                            href={activeGatewayLink.link.shortUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block truncate font-mono text-[11px] text-cyan-300 underline"
+                          >
+                            {activeGatewayLink.link.shortUrl}
+                          </a>
+                          {activeGatewayLink.link.isCombined && (
+                            <p className="text-[11px] font-mono text-amber-300">
+                              Combined Payment: Principal {formatInr(activeGatewayLink.link.principalOutstanding)} + Bounce Fee {formatInr(activeGatewayLink.link.bounceTotal)}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyLinkUrl(activeGatewayLink.link)}
+                            className="px-3 py-1.5 rounded-lg text-[11px] font-mono bg-white/10 hover:bg-white/15 text-white border border-white/15 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedLinkId === activeGatewayLink.link.linkId ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{copiedLinkId === activeGatewayLink.link.linkId ? "Copied" : "Copy"}</span>
+                          </button>
+                          <a
+                            href={activeGatewayLink.link.shortUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Proceed to Cashfree</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => verifyPaymentLinkById(activeGatewayLink.link.linkId)}
+                            disabled={verifyingLinkId === activeGatewayLink.link.linkId}
+                            className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/35 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                verifyingLinkId === activeGatewayLink.link.linkId ? "animate-spin" : ""
+                              }`}
+                            />
+                            <span>Verify Status</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {scheduleError && (
+                      <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                        <span>{scheduleError}</span>
+                      </div>
+                    )}
+
+                    {loadingSchedule ? (
+                      <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400 text-xs font-mono">
+                        <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
+                        <span>Loading full tenure repayment schedule...</span>
+                      </div>
+                    ) : scheduleRows.length === 0 ? (
+                      <div className="py-12 text-center text-slate-400 text-xs font-mono">
+                        No repayment schedule rows found for this loan yet.
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-white/10 overflow-hidden bg-[#030508]/60">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                                <th className="py-3 px-3.5">EMI #</th>
+                                <th className="py-3 px-3.5">Due Date</th>
+                                <th className="py-3 px-3.5">EMI Amount</th>
+                                <th className="py-3 px-3.5">Bounce Fee</th>
+                                <th className="py-3 px-3.5">Paid</th>
+                                <th className="py-3 px-3.5">Status</th>
+                                <th className="py-3 px-3.5">Payment Link / Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5">
+                              {scheduleRows.map((row) => {
+                                const badgeClass = row.isPaid
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                  : row.isDeferredSkipped
+                                    ? "bg-slate-500/15 text-slate-300 border-slate-500/30"
+                                    : row.emiStatus === "overdue" || row.unpaidBounceTotal > 0
+                                      ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                                      : row.emiStatus === "due"
+                                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                        : "bg-cyan-500/15 text-cyan-300 border-cyan-400/30";
+
+                                const statusText = row.isAdvancePaidMandateSkipped
+                                  ? "Paid (Advance • Skipped)"
+                                  : row.isPaid
+                                    ? "Paid"
+                                    : row.isDeferredSkipped
+                                      ? "Skipped / Deferred"
+                                      : row.emiStatus === "overdue"
+                                        ? "Overdue"
+                                        : row.emiStatus === "due"
+                                          ? "Due"
+                                          : row.emiStatus === "partially_paid"
+                                            ? "Part Paid"
+                                            : "Upcoming";
+
+                                return (
+                                  <tr key={row.repaymentId} className="hover:bg-white/[0.025] transition">
+                                    <td className="py-3 px-3.5 font-mono font-bold text-white whitespace-nowrap">
+                                      #{row.emiNumber}
+                                    </td>
+                                    <td className="py-3 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                                      {formatDmyDate(row.scheduledDate)}
+                                    </td>
+                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                      <div className="font-bold text-white">{formatInr(row.scheduledAmount)}</div>
+                                      {!row.isPaid && row.outstandingAmount !== row.scheduledAmount && (
+                                        <div className="text-[10px] text-amber-300">
+                                          Bal: {formatInr(row.outstandingAmount)}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                      {row.unpaidBounceTotal > 0 ? (
+                                        <span className="text-rose-300 font-bold">
+                                          {formatInr(row.unpaidBounceTotal)}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-500">—</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                      <div className={row.amountPaid > 0 ? "text-emerald-300 font-bold" : "text-slate-500"}>
+                                        {formatInr(row.amountPaid)}
+                                      </div>
+                                      {row.paidOn && (
+                                        <div className="text-[10px] text-slate-400">{formatDmyDate(row.paidOn)}</div>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-3.5 whitespace-nowrap">
+                                      <span
+                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${badgeClass}`}
+                                      >
+                                        {statusText}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-3.5">
+                                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                        {row.activePaymentLink && !row.activePaymentLink.needsAmountRefresh && (
+                                          <a
+                                            href={row.activePaymentLink.shortUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() =>
+                                              handleOpenGatewayUrl(
+                                                row.loanId,
+                                                `EMI #${row.emiNumber}`,
+                                                row.activePaymentLink!,
+                                                false
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 underline whitespace-nowrap"
+                                            title={row.activePaymentLink.shortUrl}
+                                          >
+                                            <Link2 className="w-3 h-3 shrink-0" />
+                                            <span>
+                                              {row.activePaymentLink.isCombined ? "Combined Link" : "Active Link"}
+                                            </span>
+                                          </a>
+                                        )}
+
+                                        {row.canPayNow && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handlePayEmiNow(
+                                                row.loanId,
+                                                row.repaymentId,
+                                                row.emiNumber,
+                                                row.activePaymentLink
+                                              )
+                                            }
+                                            disabled={busyActionId === row.repaymentId}
+                                            className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                          >
+                                            {busyActionId === row.repaymentId ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <CreditCard className="w-3.5 h-3.5" />
+                                            )}
+                                            <span>
+                                              {busyActionId === row.repaymentId
+                                                ? "Creating..."
+                                                : `Pay Now (${formatInr(row.totalPayableNow)})`}
+                                            </span>
+                                          </button>
+                                        )}
+
+                                        {row.canPayBounceNow && row.unpaidBounces[0] && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handlePayBounceNow(
+                                                row.loanId,
+                                                row.unpaidBounces[0].bounceId,
+                                                `Bounce Charge (EMI #${row.emiNumber})`,
+                                                row.activeBounceLink || row.unpaidBounces[0].activePaymentLink
+                                              )
+                                            }
+                                            disabled={busyActionId === row.unpaidBounces[0].bounceId}
+                                            className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-rose-500 hover:bg-rose-400 text-white transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                          >
+                                            {busyActionId === row.unpaidBounces[0].bounceId ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <CreditCard className="w-3.5 h-3.5" />
+                                            )}
+                                            <span>Pay Bounce ({formatInr(row.unpaidBounceTotal)})</span>
+                                          </button>
+                                        )}
+
+                                        {row.isPaid && !row.canPayBounceNow && (
+                                          <span className="text-[11px] font-mono text-emerald-400">
+                                            {row.isAdvancePaidMandateSkipped ? "Paid • Mandate Skipped" : "Settled"}
+                                          </span>
+                                        )}
+
+                                        {row.awaitingMandate && !row.isPaid && !row.isDeferredSkipped && (
+                                          <span className="text-[11px] font-mono text-amber-300">
+                                            Awaiting e-Mandate
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       <Footer />
       <EnquiryModal
