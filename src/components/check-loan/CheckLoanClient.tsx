@@ -25,6 +25,7 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   Phone,
   RefreshCw,
   Search,
@@ -99,6 +100,7 @@ interface PublicRepaymentScheduleRow {
   activeBounceLink?: PublicPaymentLinkInfo | null;
   canPayNow: boolean;
   canPayBounceNow: boolean;
+  isLockedByPreviousUnpaidEmi?: boolean;
 }
 
 interface ActiveLoanSummary {
@@ -1780,162 +1782,202 @@ export default function CheckLoanClient() {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
-                              {scheduleRows.map((row) => {
-                                const badgeClass = row.isPaid
-                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                                  : row.isDeferredSkipped
-                                    ? "bg-slate-500/15 text-slate-300 border-slate-500/30"
-                                    : row.emiStatus === "overdue" || row.unpaidBounceTotal > 0
-                                      ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
-                                      : row.emiStatus === "due"
-                                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                                        : "bg-cyan-500/15 text-cyan-300 border-cyan-400/30";
+                              {(() => {
+                                const firstUnpaidPayableRow =
+                                  scheduleRows.find(
+                                    (r) =>
+                                      !r.isPaid &&
+                                      !r.isDeferredSkipped &&
+                                      !r.awaitingMandate &&
+                                      r.outstandingAmount > 0
+                                  ) || null;
 
-                                const statusText = row.isAdvancePaidMandateSkipped
-                                  ? "Paid (Advance • Skipped)"
-                                  : row.isPaid
-                                    ? "Paid"
+                                return scheduleRows.map((row) => {
+                                  const isUnlockedSequentialEmi =
+                                    !row.isPaid &&
+                                    !row.isDeferredSkipped &&
+                                    !row.awaitingMandate &&
+                                    row.outstandingAmount > 0 &&
+                                    firstUnpaidPayableRow?.repaymentId === row.repaymentId &&
+                                    row.canPayNow;
+                                  const isLockedSequentialEmi =
+                                    !row.isPaid &&
+                                    !row.isDeferredSkipped &&
+                                    !row.awaitingMandate &&
+                                    row.outstandingAmount > 0 &&
+                                    !isUnlockedSequentialEmi;
+
+                                  const badgeClass = row.isPaid
+                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                                     : row.isDeferredSkipped
-                                      ? "Skipped / Deferred"
-                                      : row.emiStatus === "overdue"
-                                        ? "Overdue"
+                                      ? "bg-slate-500/15 text-slate-300 border-slate-500/30"
+                                      : row.emiStatus === "overdue" || row.unpaidBounceTotal > 0
+                                        ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
                                         : row.emiStatus === "due"
-                                          ? "Due"
-                                          : row.emiStatus === "partially_paid"
-                                            ? "Part Paid"
-                                            : "Upcoming";
+                                          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                          : "bg-cyan-500/15 text-cyan-300 border-cyan-400/30";
 
-                                return (
-                                  <tr key={row.repaymentId} className="hover:bg-white/[0.025] transition">
-                                    <td className="py-3 px-3.5 font-mono font-bold text-white whitespace-nowrap">
-                                      #{row.emiNumber}
-                                    </td>
-                                    <td className="py-3 px-3.5 font-mono text-slate-300 whitespace-nowrap">
-                                      {formatDmyDate(row.scheduledDate)}
-                                    </td>
-                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
-                                      <div className="font-bold text-white">{formatInr(row.scheduledAmount)}</div>
-                                      {!row.isPaid && row.outstandingAmount !== row.scheduledAmount && (
-                                        <div className="text-[10px] text-amber-300">
-                                          Bal: {formatInr(row.outstandingAmount)}
+                                  const statusText = row.isAdvancePaidMandateSkipped
+                                    ? "Paid (Advance • Skipped)"
+                                    : row.isPaid
+                                      ? "Paid"
+                                      : row.isDeferredSkipped
+                                        ? "Skipped / Deferred"
+                                        : row.emiStatus === "overdue"
+                                          ? "Overdue"
+                                          : row.emiStatus === "due"
+                                            ? "Due"
+                                            : row.emiStatus === "partially_paid"
+                                              ? "Part Paid"
+                                              : "Upcoming";
+
+                                  return (
+                                    <tr key={row.repaymentId} className="hover:bg-white/[0.025] transition">
+                                      <td className="py-3 px-3.5 font-mono font-bold text-white whitespace-nowrap">
+                                        #{row.emiNumber}
+                                      </td>
+                                      <td className="py-3 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                                        {formatDmyDate(row.scheduledDate)}
+                                      </td>
+                                      <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                        <div className="font-bold text-white">{formatInr(row.scheduledAmount)}</div>
+                                        {!row.isPaid && row.outstandingAmount !== row.scheduledAmount && (
+                                          <div className="text-[10px] text-amber-300">
+                                            Bal: {formatInr(row.outstandingAmount)}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                        {row.unpaidBounceTotal > 0 ? (
+                                          <span className="text-rose-300 font-bold">
+                                            {formatInr(row.unpaidBounceTotal)}
+                                          </span>
+                                        ) : (
+                                          <span className="text-slate-500">—</span>
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-3.5 font-mono whitespace-nowrap">
+                                        <div className={row.amountPaid > 0 ? "text-emerald-300 font-bold" : "text-slate-500"}>
+                                          {formatInr(row.amountPaid)}
                                         </div>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
-                                      {row.unpaidBounceTotal > 0 ? (
-                                        <span className="text-rose-300 font-bold">
-                                          {formatInr(row.unpaidBounceTotal)}
+                                        {row.paidOn && (
+                                          <div className="text-[10px] text-slate-400">{formatDmyDate(row.paidOn)}</div>
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-3.5 whitespace-nowrap">
+                                        <span
+                                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${badgeClass}`}
+                                        >
+                                          {statusText}
                                         </span>
-                                      ) : (
-                                        <span className="text-slate-500">—</span>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-3.5 font-mono whitespace-nowrap">
-                                      <div className={row.amountPaid > 0 ? "text-emerald-300 font-bold" : "text-slate-500"}>
-                                        {formatInr(row.amountPaid)}
-                                      </div>
-                                      {row.paidOn && (
-                                        <div className="text-[10px] text-slate-400">{formatDmyDate(row.paidOn)}</div>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-3.5 whitespace-nowrap">
-                                      <span
-                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${badgeClass}`}
-                                      >
-                                        {statusText}
-                                      </span>
-                                    </td>
-                                    <td className="py-3 px-3.5">
-                                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                                        {row.activePaymentLink && !row.activePaymentLink.needsAmountRefresh && row.activePaymentLink.shortUrl && (
-                                          <a
-                                            href={row.activePaymentLink.shortUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={() =>
-                                              launchPaymentGateway(
-                                                row.loanId,
-                                                `EMI #${row.emiNumber}`,
-                                                row.activePaymentLink!,
-                                                false
-                                              )
-                                            }
-                                            className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 underline whitespace-nowrap"
-                                            title={row.activePaymentLink.shortUrl}
-                                          >
-                                            <Link2 className="w-3 h-3 shrink-0" />
-                                            <span>
-                                              {row.activePaymentLink.isCombined ? "Combined Link" : "Active Link"}
-                                            </span>
-                                          </a>
-                                        )}
-
-                                        {row.canPayNow && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handlePayEmiNow(
-                                                row.loanId,
-                                                row.repaymentId,
-                                                row.emiNumber,
-                                                row.activePaymentLink
-                                              )
-                                            }
-                                            disabled={busyActionId === row.repaymentId}
-                                            className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                          >
-                                            {busyActionId === row.repaymentId ? (
-                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                              <CreditCard className="w-3.5 h-3.5" />
+                                      </td>
+                                      <td className="py-3 px-3.5">
+                                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                          {isUnlockedSequentialEmi &&
+                                            row.activePaymentLink &&
+                                            !row.activePaymentLink.needsAmountRefresh &&
+                                            row.activePaymentLink.shortUrl && (
+                                              <a
+                                                href={row.activePaymentLink.shortUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                onClick={() =>
+                                                  launchPaymentGateway(
+                                                    row.loanId,
+                                                    `EMI #${row.emiNumber}`,
+                                                    row.activePaymentLink!,
+                                                    false
+                                                  )
+                                                }
+                                                className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 underline whitespace-nowrap"
+                                                title={row.activePaymentLink.shortUrl}
+                                              >
+                                                <Link2 className="w-3 h-3 shrink-0" />
+                                                <span>
+                                                  {row.activePaymentLink.isCombined ? "Combined Link" : "Active Link"}
+                                                </span>
+                                              </a>
                                             )}
-                                            <span>
-                                              {busyActionId === row.repaymentId
-                                                ? "Creating..."
-                                                : `Pay Now (${formatInr(row.totalPayableNow)})`}
+
+                                          {isUnlockedSequentialEmi && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handlePayEmiNow(
+                                                  row.loanId,
+                                                  row.repaymentId,
+                                                  row.emiNumber,
+                                                  row.activePaymentLink
+                                                )
+                                              }
+                                              disabled={busyActionId === row.repaymentId}
+                                              className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                            >
+                                              {busyActionId === row.repaymentId ? (
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                              ) : (
+                                                <CreditCard className="w-3.5 h-3.5" />
+                                              )}
+                                              <span>
+                                                {busyActionId === row.repaymentId
+                                                  ? "Creating..."
+                                                  : `Pay Now (${formatInr(row.totalPayableNow)})`}
+                                              </span>
+                                            </button>
+                                          )}
+
+                                          {isLockedSequentialEmi && (
+                                            <button
+                                              type="button"
+                                              disabled
+                                              title={`Pay EMI #${firstUnpaidPayableRow?.emiNumber || ""} first to unlock this installment`}
+                                              className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-white/5 text-slate-500 border border-white/10 inline-flex items-center gap-1.5 whitespace-nowrap cursor-not-allowed opacity-55"
+                                            >
+                                              <Lock className="w-3 h-3 shrink-0" />
+                                              <span>Pay Now ({formatInr(row.totalPayableNow)})</span>
+                                            </button>
+                                          )}
+
+                                          {row.canPayBounceNow && row.unpaidBounces[0] && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handlePayBounceNow(
+                                                  row.loanId,
+                                                  row.unpaidBounces[0].bounceId,
+                                                  `Bounce Charge (EMI #${row.emiNumber})`,
+                                                  row.activeBounceLink || row.unpaidBounces[0].activePaymentLink
+                                                )
+                                              }
+                                              disabled={busyActionId === row.unpaidBounces[0].bounceId}
+                                              className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-rose-500 hover:bg-rose-400 text-white transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                            >
+                                              {busyActionId === row.unpaidBounces[0].bounceId ? (
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                              ) : (
+                                                <CreditCard className="w-3.5 h-3.5" />
+                                              )}
+                                              <span>Pay Bounce ({formatInr(row.unpaidBounceTotal)})</span>
+                                            </button>
+                                          )}
+
+                                          {row.isPaid && !row.canPayBounceNow && (
+                                            <span className="text-[11px] font-mono text-emerald-400">
+                                              {row.isAdvancePaidMandateSkipped ? "Paid • Mandate Skipped" : "Settled"}
                                             </span>
-                                          </button>
-                                        )}
+                                          )}
 
-                                        {row.canPayBounceNow && row.unpaidBounces[0] && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handlePayBounceNow(
-                                                row.loanId,
-                                                row.unpaidBounces[0].bounceId,
-                                                `Bounce Charge (EMI #${row.emiNumber})`,
-                                                row.activeBounceLink || row.unpaidBounces[0].activePaymentLink
-                                              )
-                                            }
-                                            disabled={busyActionId === row.unpaidBounces[0].bounceId}
-                                            className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-rose-500 hover:bg-rose-400 text-white transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                          >
-                                            {busyActionId === row.unpaidBounces[0].bounceId ? (
-                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                              <CreditCard className="w-3.5 h-3.5" />
-                                            )}
-                                            <span>Pay Bounce ({formatInr(row.unpaidBounceTotal)})</span>
-                                          </button>
-                                        )}
-
-                                        {row.isPaid && !row.canPayBounceNow && (
-                                          <span className="text-[11px] font-mono text-emerald-400">
-                                            {row.isAdvancePaidMandateSkipped ? "Paid • Mandate Skipped" : "Settled"}
-                                          </span>
-                                        )}
-
-                                        {row.awaitingMandate && !row.isPaid && !row.isDeferredSkipped && (
-                                          <span className="text-[11px] font-mono text-amber-300">
-                                            Awaiting e-Mandate
-                                          </span>
-                                        )}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
+                                          {row.awaitingMandate && !row.isPaid && !row.isDeferredSkipped && (
+                                            <span className="text-[11px] font-mono text-amber-300">
+                                              Awaiting e-Mandate
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                });
+                              })()}
                             </tbody>
                           </table>
                         </div>
