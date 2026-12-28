@@ -1099,13 +1099,13 @@ export default function CheckLoanClient() {
                       <span className="uppercase opacity-80">• {directPayData.environment}</span>
                     )}
                   </div>
-                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                  <h2 className="text-lg sm:text-xl font-bold tracking-tight font-heading text-white">
                     {directPayData
                       ? `${directPayData.linkScope === "BOUNCE_ONLY" ? "Bounce Charge Payment" : `EMI #${directPayData.emiNumber || "—"} Payment`} — ${directPayData.loanId}`
                       : "Loading Payment Link..."}
                   </h2>
                   {directPayData && (
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs sm:text-sm text-slate-400 mt-1">
                       Borrower: <span className="text-slate-200 font-semibold">{directPayData.borrowerDisplay}</span>
                       {directPayData.planName ? ` • ${directPayData.planName}` : ""}
                       {directPayData.dueDate ? ` • Due ${directPayData.dueDate}` : ""}
@@ -1174,7 +1174,7 @@ export default function CheckLoanClient() {
                     <div className="text-[11px] font-mono text-slate-400">
                       Order ID: <span className="text-slate-200">{directPayData.orderId}</span>
                     </div>
-                    <div className="text-2xl font-black text-emerald-400 font-mono">
+                    <div className="text-lg sm:text-xl font-bold text-emerald-400 font-mono">
                       {formatInr(directPayData.amount)}
                     </div>
                     <div className="text-[11px] text-slate-400 flex items-center gap-2 flex-wrap">
@@ -1204,7 +1204,7 @@ export default function CheckLoanClient() {
                         directPayData.linkStatus !== "ACTIVE"
                       }
                       onClick={handleLaunchDirectPayCheckout}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                      className="inline-flex items-center gap-2 h-10 px-4 rounded-xl font-mono font-bold text-xs bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
                     >
                       {directPayCheckoutBusy ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1222,7 +1222,7 @@ export default function CheckLoanClient() {
                       type="button"
                       disabled={directPayVerifying}
                       onClick={() => verifyDirectCheckoutLink(directPayData.orderId || directPayData.linkId)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl text-xs font-bold border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-mono font-bold border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${directPayVerifying ? "animate-spin" : ""}`} />
                       <span>Verify Status</span>
@@ -1235,18 +1235,18 @@ export default function CheckLoanClient() {
 
           {/* Primary Heading & Aadhaar Search Card */}
           <div className="rounded-3xl bg-[#070C18]/90 backdrop-blur-xl border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">
-            <div className="space-y-2 text-center sm:text-left">
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight font-heading text-white">
+            <div className="space-y-1.5 text-center sm:text-left">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-heading text-white">
                 Check your loan
               </h1>
-              <p className="text-xs sm:text-sm text-slate-400">
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 Verify your identity with your 12-digit Aadhaar number and registered mobile OTP to access your active loan account.
               </p>
             </div>
 
-            <form onSubmit={handleSearchAadhaar} className="space-y-4">
+            <form onSubmit={handleSearchAadhaar} className="space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label className="block text-xs sm:text-sm font-bold text-slate-200 font-mono">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-200 font-mono">
                   Enter your Aadhaar Number
                 </label>
                 <span className="text-[11px] font-mono text-slate-400">
@@ -1254,9 +1254,9 @@ export default function CheckLoanClient() {
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 {/* 3 Segregated 4-Digit Input Boxes (8 masked + 4 unmasked = 12 digits) */}
-                <div className="flex-1 grid grid-cols-3 gap-2.5 sm:gap-3">
+                <div className="flex-1 grid grid-cols-3 gap-2 sm:gap-2.5">
                   {([0, 1, 2] as const).map((idx) => {
                     const shouldMask = idx < 2 && !isUnmaskedPressed;
                     return (
@@ -1273,14 +1273,14 @@ export default function CheckLoanClient() {
                         onKeyDown={(e) => handleSegmentKeyDown(idx, e)}
                         placeholder={idx < 2 ? "••••" : "1234"}
                         aria-label={`Aadhaar digits group ${idx + 1}`}
-                        className="w-full h-12 px-3 rounded-xl bg-[#030508] border border-white/15 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-center font-mono text-base sm:text-lg font-bold tracking-[0.22em] text-white outline-none transition"
+                        className="w-full h-10 px-3 rounded-xl bg-[#030508] border border-white/15 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 text-center font-mono text-sm font-semibold tracking-widest placeholder:tracking-normal text-white outline-none transition"
                       />
                     );
                   })}
                 </div>
 
                 {/* Press-and-Hold Unmask Eye Button + Search Button */}
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onMouseDown={() => setIsUnmaskedPressed(true)}
@@ -1299,7 +1299,7 @@ export default function CheckLoanClient() {
                     }}
                     onKeyUp={() => setIsUnmaskedPressed(false)}
                     onBlur={() => setIsUnmaskedPressed(false)}
-                    className={`h-12 px-3.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-1.5 select-none transition cursor-pointer ${
+                    className={`h-10 px-3.5 rounded-xl border text-xs font-mono font-semibold flex items-center gap-1.5 select-none transition cursor-pointer ${
                       isUnmaskedPressed
                         ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-300"
                         : "bg-white/5 border-white/15 text-slate-300 hover:bg-white/10 hover:text-white"
@@ -1308,9 +1308,9 @@ export default function CheckLoanClient() {
                     aria-label="Unmask Aadhaar number while pressed"
                   >
                     {isUnmaskedPressed ? (
-                      <Eye className="w-4 h-4 text-cyan-300" />
+                      <Eye className="w-3.5 h-3.5 text-cyan-300" />
                     ) : (
-                      <EyeOff className="w-4 h-4 text-slate-400" />
+                      <EyeOff className="w-3.5 h-3.5 text-slate-400" />
                     )}
                     <span>Unmask</span>
                   </button>
@@ -1318,12 +1318,12 @@ export default function CheckLoanClient() {
                   <button
                     type="submit"
                     disabled={searching}
-                    className="h-12 px-5 rounded-xl font-mono font-bold text-xs sm:text-sm text-[#030508] bg-gradient-to-r from-emerald-400 via-cyan-400 to-emerald-300 hover:brightness-110 transition shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    className="h-10 px-4 rounded-xl font-mono font-bold text-xs text-[#030508] bg-gradient-to-r from-emerald-400 via-cyan-400 to-emerald-300 hover:brightness-110 transition shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     {searching ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <Search className="w-4 h-4" />
+                      <Search className="w-3.5 h-3.5" />
                     )}
                     <span>{searching ? "Searching..." : "Search"}</span>
                   </button>
@@ -1355,7 +1355,7 @@ export default function CheckLoanClient() {
                           {searchMatch.activeLoanCount} Active Loan{searchMatch.activeLoanCount !== 1 ? "s" : ""}
                         </span>
                       </div>
-                      <p className="text-sm text-slate-200">
+                      <p className="text-xs sm:text-sm text-slate-200">
                         OTP will be sent to the registered mobile number{" "}
                         <span className="font-mono font-bold text-cyan-300">
                           &quot;{searchMatch.maskedMobile}&quot;
@@ -1369,12 +1369,12 @@ export default function CheckLoanClient() {
                       type="button"
                       onClick={handleSendOtp}
                       disabled={sendingOtp}
-                      className="h-11 px-5 rounded-xl font-mono font-bold text-xs text-white bg-gradient-to-r from-cyan-500 to-emerald-500 hover:brightness-110 transition shadow-md shadow-cyan-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+                      className="h-10 px-4 rounded-xl font-mono font-bold text-xs text-white bg-gradient-to-r from-cyan-500 to-emerald-500 hover:brightness-110 transition shadow-md shadow-cyan-500/20 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
                     >
                       {sendingOtp ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Send className="w-4 h-4" />
+                        <Send className="w-3.5 h-3.5" />
                       )}
                       <span>{sendingOtp ? "Sending OTP..." : "Send OTP"}</span>
                     </button>
@@ -1385,21 +1385,21 @@ export default function CheckLoanClient() {
                 {otpSent && (
                   <form
                     onSubmit={handleVerifyOtp}
-                    className="p-5 rounded-2xl bg-[#030508]/80 border border-cyan-400/25 space-y-4"
+                    className="p-4 sm:p-5 rounded-2xl bg-[#030508]/80 border border-cyan-400/25 space-y-3.5"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-mono font-bold text-cyan-300">
-                        <KeyRound className="w-4 h-4" />
+                      <div className="flex items-center gap-2 text-xs font-mono font-semibold uppercase tracking-wider text-cyan-300">
+                        <KeyRound className="w-3.5 h-3.5" />
                         <span>Enter 6-Digit Verification OTP</span>
                       </div>
                       <div className="flex items-center gap-2">
                         {resendCountdown > 0 ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-lg">
-                            <Clock className="w-3.5 h-3.5" />
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-lg">
+                            <Clock className="w-3 h-3" />
                             <span>Resend in {resendCountdown}s</span>
                           </span>
                         ) : (
-                          <span className="text-xs font-mono text-emerald-400">
+                          <span className="text-[11px] font-mono text-emerald-400">
                             Ready to resend OTP
                           </span>
                         )}
@@ -1407,15 +1407,15 @@ export default function CheckLoanClient() {
                           type="button"
                           onClick={handleSendOtp}
                           disabled={resendCountdown > 0 || sendingOtp}
-                          className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer transition"
+                          className="h-8 px-3 rounded-lg text-xs font-mono font-semibold border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer transition"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${sendingOtp ? "animate-spin" : ""}`} />
+                          <RefreshCw className={`w-3 h-3 ${sendingOtp ? "animate-spin" : ""}`} />
                           <span>Resend OTP</span>
                         </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -1427,17 +1427,17 @@ export default function CheckLoanClient() {
                         }}
                         placeholder="Enter 6-digit OTP"
                         aria-label="Enter 6-digit numeric OTP"
-                        className="flex-1 h-12 px-4 rounded-xl bg-[#070C18] border border-white/15 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 font-mono text-lg font-bold tracking-[0.35em] text-center text-white outline-none transition"
+                        className="flex-1 h-10 px-3.5 rounded-xl bg-[#070C18] border border-white/15 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 font-mono text-sm font-semibold tracking-[0.2em] placeholder:tracking-normal placeholder:font-normal placeholder:text-slate-500 text-center text-white outline-none transition"
                       />
                       <button
                         type="submit"
                         disabled={verifyingOtp || otpInput.length !== 6}
-                        className="h-12 px-6 rounded-xl font-mono font-bold text-xs sm:text-sm text-[#030508] bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="h-10 px-4 rounded-xl font-mono font-bold text-xs text-[#030508] bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {verifyingOtp ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <CheckCircle2 className="w-4 h-4" />
+                          <CheckCircle2 className="w-3.5 h-3.5" />
                         )}
                         <span>{verifyingOtp ? "Verifying..." : "Verify OTP"}</span>
                       </button>
@@ -1497,7 +1497,7 @@ export default function CheckLoanClient() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/10">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-base sm:text-lg font-black font-mono text-cyan-300">
+                            <span className="text-base font-bold font-mono text-cyan-300">
                               {loan.loanId}
                             </span>
                             <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 uppercase">
@@ -1514,10 +1514,10 @@ export default function CheckLoanClient() {
                         </div>
 
                         <div className="text-left sm:text-right">
-                          <span className="text-[10px] font-mono uppercase text-slate-400 block">
+                          <span className="text-[11px] font-mono uppercase text-slate-400 block">
                             Monthly EMI
                           </span>
-                          <span className="text-lg font-black font-mono text-emerald-400">
+                          <span className="text-base sm:text-lg font-bold font-mono text-emerald-400">
                             {formatInr(loan.emiAmount)}
                           </span>
                         </div>
@@ -1525,34 +1525,34 @@ export default function CheckLoanClient() {
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                         <div className="p-3 rounded-xl bg-[#030508]/60 border border-white/5">
-                          <span className="text-[10px] font-mono text-slate-400 block">
+                          <span className="text-[11px] font-mono text-slate-400 block">
                             Sanctioned Amount
                           </span>
-                          <span className="font-mono font-bold text-white mt-0.5 block">
+                          <span className="text-xs sm:text-sm font-mono font-bold text-white mt-0.5 block">
                             {formatInr(loan.sanctionedAmount)}
                           </span>
                         </div>
                         <div className="p-3 rounded-xl bg-[#030508]/60 border border-white/5">
-                          <span className="text-[10px] font-mono text-slate-400 block">
+                          <span className="text-[11px] font-mono text-slate-400 block">
                             Tenure &amp; Rate
                           </span>
-                          <span className="font-mono font-bold text-white mt-0.5 block">
+                          <span className="text-xs sm:text-sm font-mono font-bold text-white mt-0.5 block">
                             {loan.tenureMonths}M • {loan.interestRate}% ({loan.interestRateType})
                           </span>
                         </div>
                         <div className="p-3 rounded-xl bg-[#030508]/60 border border-white/5">
-                          <span className="text-[10px] font-mono text-slate-400 block">
+                          <span className="text-[11px] font-mono text-slate-400 block">
                             Total Paid ({loan.paidEmisCount}/{loan.totalEmis || loan.tenureMonths})
                           </span>
-                          <span className="font-mono font-bold text-emerald-400 mt-0.5 block">
+                          <span className="text-xs sm:text-sm font-mono font-bold text-emerald-400 mt-0.5 block">
                             {formatInr(loan.totalPaidAmount)}
                           </span>
                         </div>
                         <div className="p-3 rounded-xl bg-[#030508]/60 border border-white/5">
-                          <span className="text-[10px] font-mono text-slate-400 block">
+                          <span className="text-[11px] font-mono text-slate-400 block">
                             Outstanding Balance
                           </span>
-                          <span className="font-mono font-bold text-amber-300 mt-0.5 block">
+                          <span className="text-xs sm:text-sm font-mono font-bold text-amber-300 mt-0.5 block">
                             {formatInr(loan.outstandingAmount)}
                           </span>
                         </div>
@@ -1903,7 +1903,7 @@ export default function CheckLoanClient() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <h2
                           id="entire-repayment-schedule-title"
-                          className="text-base sm:text-lg font-black font-heading text-white"
+                          className="text-base sm:text-lg font-bold font-heading text-white"
                         >
                           Repayment Schedule — {scheduleModalLoanId}
                         </h2>
