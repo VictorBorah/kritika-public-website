@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import EnquiryModal from "@/components/ui/EnquiryModal";
@@ -33,10 +34,13 @@ import {
 } from "lucide-react";
 
 interface PublicPaymentLinkInfo {
+  channelProtocol?: "PG_CHECKOUT" | "PAYMENT_LINK" | string;
   linkId: string;
   cfLinkId?: string | null;
   orderId?: string | null;
-  shortUrl: string;
+  cfOrderId?: string | null;
+  paymentSessionId?: string | null;
+  shortUrl: string | null;
   amount: number;
   principalOutstanding: number;
   bounceTotal: number;
@@ -277,6 +281,27 @@ export default function CheckLoanClient() {
     setModalOpen(true);
   };
 
+  const cashfreeInstancesRef = useRef<{ sandbox?: any; production?: any }>({});
+  const [cashfreeSdkReady, setCashfreeSdkReady] = useState(false);
+
+  const getCashfreeSdkInstance = (envHint?: string | null) => {
+    if (typeof window === "undefined" || typeof window.Cashfree !== "function") return null;
+    const mode: "sandbox" | "production" =
+      String(envHint || activeEnvironment || "production").toLowerCase() === "sandbox"
+        ? "sandbox"
+        : "production";
+    if (!cashfreeInstancesRef.current[mode]) {
+      cashfreeInstancesRef.current[mode] = window.Cashfree({ mode });
+    }
+    return cashfreeInstancesRef.current[mode];
+  };
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && typeof window.Cashfree === "function") {
+      setCashfreeSdkReady(true);
+    }
+  }, []);
+
   const persistPortalSession = (token: string | null, payload: VerifiedCustomerLoansPayload | null, envName: string | null) => {
     if (typeof window === "undefined") return;
     try {
@@ -412,9 +437,10 @@ export default function CheckLoanClient() {
       if (parsed.activeEnvironment) setActiveEnvironment(parsed.activeEnvironment);
 
       const params = new URLSearchParams(window.location.search);
-      const returnLinkId = params.get("verify_link_id") || params.get("link_id");
+      const returnLinkId = params.get("verify_link_id") || params.get("order_id") || params.get("link_id");
       if (returnLinkId) {
         params.delete("verify_link_id");
+        params.delete("order_id");
         const cleanQs = params.toString();
         const nextUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`;
         window.history.replaceState({}, "", nextUrl);
@@ -619,10 +645,9 @@ export default function CheckLoanClient() {
     }
   };
 
-  const buildPublicReturnUrl = (linkPlaceholder = "") => {
+  const buildPublicReturnUrl = () => {
     if (typeof window === "undefined") return undefined;
-    const base = `${window.location.origin}/check-loan/`;
-    return linkPlaceholder ? `${base}?verify_link_id=${encodeURIComponent(linkPlaceholder)}` : `${base}?verify_link_id={link_id}`;
+    return `${window.location.origin}/check-loan/`;
   };
 
   const handleOpenScheduleModal = async (loan: ActiveLoanSummary) => {
@@ -663,17 +688,70 @@ export default function CheckLoanClient() {
     }
   };
 
-  const handleOpenGatewayUrl = (loanId: string, label: string, link: PublicPaymentLinkInfo, openImmediately = true) => {
+  const launchPaymentGateway = async (
+    loanId: string,
+    label: string,
+    link: PublicPaymentLinkInfo,
+    openLinkInNewTab = true
+  ) => {
     setActiveGatewayLink({ loanId, label, link });
-    setPaymentFeedback({
-      type: "info",
-      message: `Cashfree Payment Gateway ready for ${label} (${formatInr(link.amount)}). Complete payment in Cashfree and click Verify Payment.`,
-    });
-    if (openImmediately && typeof window !== "undefined") {
+
+    const isPgCheckout = link.channelProtocol === "PG_CHECKOUT" || Boolean(link.paymentSessionId);
+    if (isPgCheckout && link.paymentSessionId) {
+      const cf = getCashfreeSdkInstance(link.environment);
+      if (!cf) {
+        setPaymentFeedback({
+          type: "error",
+          message: "Cashfree Checkout SDK is still loading. Please wait a second and click Launch Cashfree Checkout.",
+        });
+        return;
+      }
+
+      setPaymentFeedback({
+        type: "info",
+        message: `Opening Cashfree Payment Gateway for ${label} (${formatInr(link.amount)})...`,
+      });
+
       try {
-        window.open(link.shortUrl, "_blank", "noopener,noreferrer");
-      } catch {
-        // Fallback button in activeGatewayLink banner remains clickable without popup blocking
+        const result = await cf.checkout({
+          paymentSessionId: link.paymentSessionId,
+          redirectTarget: "_modal",
+        });
+
+        // Strict 3-state handling per Cashfree Web SDK v3 guidelines
+        if (result?.error) {
+          setPaymentFeedback({
+            type: "info",
+            message: "Payment checkout was closed or not completed. Click Launch Cashfree Checkout or Pay Now to try again.",
+          });
+          return;
+        }
+        if (result?.redirect) {
+          return;
+        }
+        if (result?.paymentDetails) {
+          await verifyPaymentLinkById(link.orderId || link.linkId);
+        }
+      } catch (err: any) {
+        setPaymentFeedback({
+          type: "error",
+          message: err?.message || "Unable to open Cashfree Payment Gateway.",
+        });
+      }
+      return;
+    }
+
+    if (link.shortUrl) {
+      setPaymentFeedback({
+        type: "info",
+        message: `Cashfree Payment Gateway ready for ${label} (${formatInr(link.amount)}). Complete payment in Cashfree and click Verify Payment.`,
+      });
+      if (openLinkInNewTab && typeof window !== "undefined") {
+        try {
+          window.open(link.shortUrl, "_blank", "noopener,noreferrer");
+        } catch {
+          // Fallback button in activeGatewayLink banner remains clickable without popup blocking
+        }
       }
     }
   };
@@ -687,9 +765,13 @@ export default function CheckLoanClient() {
     if (!portalToken) return;
     const label = emiNumber ? `EMI #${emiNumber}` : "EMI Installment";
 
-    // If an exact-amount active link already exists, open Cashfree Gateway directly in user gesture
-    if (existingLink && existingLink.shortUrl && !existingLink.needsAmountRefresh) {
-      handleOpenGatewayUrl(loanId, label, existingLink, true);
+    // If an active order session or hosted link matching current balance exists, launch directly
+    if (
+      existingLink &&
+      !existingLink.needsAmountRefresh &&
+      (existingLink.paymentSessionId || existingLink.shortUrl)
+    ) {
+      await launchPaymentGateway(loanId, label, existingLink, true);
       return;
     }
 
@@ -713,25 +795,23 @@ export default function CheckLoanClient() {
       const body = await res.json();
       setBusyActionId(null);
       if (!res.ok || !body?.success || !body?.data) {
-        const msg = body?.error || "Unable to create Cashfree payment link for this EMI.";
+        const msg = body?.error || "Unable to initialize Cashfree payment order for this EMI.";
         setPaymentFeedback({ type: "error", message: msg });
         if (scheduleModalLoanId) setScheduleError(msg);
         return;
       }
 
       const createdLink: PublicPaymentLinkInfo = body.data;
-      handleOpenGatewayUrl(loanId, label, createdLink, true);
-
-      // Refresh schedule & card summary so new active link is visible immediately
       const targetLoan = verifiedLoanData?.loans.find((l) => l.loanId === loanId);
       if (targetLoan) {
         handleOpenScheduleModalIfOpen(loanId, createdLink, repaymentId);
       }
+      await launchPaymentGateway(loanId, label, createdLink, true);
     } catch (err: any) {
       setBusyActionId(null);
       setPaymentFeedback({
         type: "error",
-        message: err?.message || "Network error while generating Cashfree payment link.",
+        message: err?.message || "Network error while initializing Cashfree payment order.",
       });
     }
   };
@@ -760,8 +840,8 @@ export default function CheckLoanClient() {
     existingLink?: PublicPaymentLinkInfo | null
   ) => {
     if (!portalToken) return;
-    if (existingLink && existingLink.shortUrl) {
-      handleOpenGatewayUrl(loanId, label, existingLink, true);
+    if (existingLink && (existingLink.paymentSessionId || existingLink.shortUrl)) {
+      await launchPaymentGateway(loanId, label, existingLink, true);
       return;
     }
 
@@ -785,11 +865,11 @@ export default function CheckLoanClient() {
       const body = await res.json();
       setBusyActionId(null);
       if (!res.ok || !body?.success || !body?.data) {
-        const msg = body?.error || "Unable to create Cashfree payment link for bounce charge.";
+        const msg = body?.error || "Unable to create Cashfree payment order for bounce charge.";
         setPaymentFeedback({ type: "error", message: msg });
         return;
       }
-      handleOpenGatewayUrl(loanId, label, body.data, true);
+      await launchPaymentGateway(loanId, label, body.data, true);
       if (scheduleModalLoanId === loanId) {
         const loanObj = verifiedLoanData?.loans.find((l) => l.loanId === loanId);
         if (loanObj) handleOpenScheduleModal(loanObj);
@@ -798,14 +878,16 @@ export default function CheckLoanClient() {
       setBusyActionId(null);
       setPaymentFeedback({
         type: "error",
-        message: err?.message || "Network error while generating bounce charge payment link.",
+        message: err?.message || "Network error while generating bounce charge payment order.",
       });
     }
   };
 
   const handleCopyLinkUrl = async (link: PublicPaymentLinkInfo) => {
+    const val = link.shortUrl || link.orderId || link.linkId;
+    if (!val) return;
     try {
-      await navigator.clipboard?.writeText(link.shortUrl);
+      await navigator.clipboard?.writeText(val);
       setCopiedLinkId(link.linkId);
       setTimeout(() => setCopiedLinkId((prev) => (prev === link.linkId ? null : prev)), 2000);
     } catch {
@@ -815,9 +897,14 @@ export default function CheckLoanClient() {
 
   return (
     <div className="min-h-screen bg-[#030508] text-slate-100 flex flex-col font-sans">
+      <Script
+        src="https://sdk.cashfree.com/js/v3/cashfree.js"
+        strategy="afterInteractive"
+        onLoad={() => setCashfreeSdkReady(true)}
+      />
       <Navbar onOpenEnquiry={handleOpenEnquiry} />
 
-      <main className="flex-1 pt-28 sm:pt-32 pb-20 relative overflow-hidden">
+      <main className="flex-1 pt-32 sm:pt-36 pb-20 relative overflow-hidden">
         {/* Ambient radial accents */}
         <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 w-[780px] h-[340px] bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-violet-500/10 blur-3xl rounded-full" />
 
@@ -1194,24 +1281,49 @@ export default function CheckLoanClient() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <a
-                                href={activeGatewayLink.link.shortUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>Open Cashfree Checkout</span>
-                              </a>
+                              {activeGatewayLink.link.paymentSessionId ? (
+                                <button
+                                  type="button"
+                                  disabled={!cashfreeSdkReady}
+                                  onClick={() =>
+                                    launchPaymentGateway(
+                                      activeGatewayLink.loanId,
+                                      activeGatewayLink.label,
+                                      activeGatewayLink.link,
+                                      true
+                                    )
+                                  }
+                                  className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                >
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                  <span>Launch Cashfree Checkout</span>
+                                </button>
+                              ) : activeGatewayLink.link.shortUrl ? (
+                                <a
+                                  href={activeGatewayLink.link.shortUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Open Cashfree Checkout</span>
+                                </a>
+                              ) : null}
                               <button
                                 type="button"
-                                onClick={() => verifyPaymentLinkById(activeGatewayLink.link.linkId)}
-                                disabled={verifyingLinkId === activeGatewayLink.link.linkId}
+                                onClick={() =>
+                                  verifyPaymentLinkById(activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                                }
+                                disabled={
+                                  verifyingLinkId === (activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                                }
                                 className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-white/10 hover:bg-white/15 text-white border border-white/15 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                               >
                                 <RefreshCw
                                   className={`w-3.5 h-3.5 ${
-                                    verifyingLinkId === activeGatewayLink.link.linkId ? "animate-spin" : ""
+                                    verifyingLinkId === (activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                                      ? "animate-spin"
+                                      : ""
                                   }`}
                                 />
                                 <span>Verify Payment Status</span>
@@ -1259,33 +1371,41 @@ export default function CheckLoanClient() {
                                       <Link2 className="w-3.5 h-3.5 shrink-0" />
                                       <span>
                                         {loan.nextEmiPaymentLink.isCombined
-                                          ? "Active Combined Payment Link (EMI + Bounce Charge)"
-                                          : "Active Payment Link Available"}
+                                          ? "Active Combined Payment Session (EMI + Bounce Charge)"
+                                          : loan.nextEmiPaymentLink.shortUrl
+                                            ? "Active Payment Link Available"
+                                            : "Active Cashfree Order Session Ready"}
                                       </span>
                                     </div>
-                                    <a
-                                      href={loan.nextEmiPaymentLink.shortUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={() =>
-                                        handleOpenGatewayUrl(
-                                          loan.loanId,
-                                          `EMI #${loan.nextEmiNumber}`,
-                                          loan.nextEmiPaymentLink!,
-                                          false
-                                        )
-                                      }
-                                      className="block truncate font-mono text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
-                                    >
-                                      {loan.nextEmiPaymentLink.shortUrl}
-                                    </a>
+                                    {loan.nextEmiPaymentLink.shortUrl ? (
+                                      <a
+                                        href={loan.nextEmiPaymentLink.shortUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() =>
+                                          launchPaymentGateway(
+                                            loan.loanId,
+                                            `EMI #${loan.nextEmiNumber}`,
+                                            loan.nextEmiPaymentLink!,
+                                            false
+                                          )
+                                        }
+                                        className="block truncate font-mono text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+                                      >
+                                        {loan.nextEmiPaymentLink.shortUrl}
+                                      </a>
+                                    ) : (
+                                      <span className="block truncate font-mono text-[11px] text-cyan-300">
+                                        Order ID: {loan.nextEmiPaymentLink.orderId || loan.nextEmiPaymentLink.linkId}
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
                                     <button
                                       type="button"
                                       onClick={() => handleCopyLinkUrl(loan.nextEmiPaymentLink!)}
                                       className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 inline-flex items-center gap-1 cursor-pointer"
-                                      title="Copy Cashfree Payment Link"
+                                      title="Copy Payment Reference"
                                     >
                                       {copiedLinkId === loan.nextEmiPaymentLink.linkId ? (
                                         <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1294,24 +1414,42 @@ export default function CheckLoanClient() {
                                       )}
                                       <span>{copiedLinkId === loan.nextEmiPaymentLink.linkId ? "Copied" : "Copy"}</span>
                                     </button>
-                                    <a
-                                      href={loan.nextEmiPaymentLink.shortUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={() =>
-                                        handleOpenGatewayUrl(
-                                          loan.loanId,
-                                          `EMI #${loan.nextEmiNumber}`,
-                                          loan.nextEmiPaymentLink!,
-                                          false
-                                        )
-                                      }
-                                      className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 shadow-sm shadow-cyan-500/20"
-                                    >
-                                      <CreditCard className="w-3.5 h-3.5" />
-                                      <span>Pay via Cashfree</span>
-                                      <ExternalLink className="w-3 h-3" />
-                                    </a>
+                                    {loan.nextEmiPaymentLink.shortUrl ? (
+                                      <a
+                                        href={loan.nextEmiPaymentLink.shortUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() =>
+                                          launchPaymentGateway(
+                                            loan.loanId,
+                                            `EMI #${loan.nextEmiNumber}`,
+                                            loan.nextEmiPaymentLink!,
+                                            false
+                                          )
+                                        }
+                                        className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 shadow-sm shadow-cyan-500/20"
+                                      >
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                        <span>Pay via Cashfree</span>
+                                        <ExternalLink className="w-3 h-3" />
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handlePayEmiNow(
+                                            loan.loanId,
+                                            loan.nextEmiRepaymentId!,
+                                            loan.nextEmiNumber,
+                                            loan.nextEmiPaymentLink
+                                          )
+                                        }
+                                        className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 shadow-sm shadow-cyan-500/20 cursor-pointer"
+                                      >
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                        <span>Pay via Cashfree</span>
+                                      </button>
+                                    )}
                                   </div>
                                 </>
                               ) : (
@@ -1523,17 +1661,23 @@ export default function CheckLoanClient() {
                       <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-500/15 via-emerald-500/10 to-cyan-500/10 border border-cyan-400/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div className="space-y-1 min-w-0">
                           <div className="font-mono font-bold text-cyan-200">
-                            Cashfree Checkout Link Ready • {activeGatewayLink.label} •{" "}
+                            Cashfree Checkout Ready • {activeGatewayLink.label} •{" "}
                             <span className="text-white">{formatInr(activeGatewayLink.link.amount)}</span>
                           </div>
-                          <a
-                            href={activeGatewayLink.link.shortUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="block truncate font-mono text-[11px] text-cyan-300 underline"
-                          >
-                            {activeGatewayLink.link.shortUrl}
-                          </a>
+                          {activeGatewayLink.link.shortUrl ? (
+                            <a
+                              href={activeGatewayLink.link.shortUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block truncate font-mono text-[11px] text-cyan-300 underline"
+                            >
+                              {activeGatewayLink.link.shortUrl}
+                            </a>
+                          ) : (
+                            <div className="font-mono text-[11px] text-cyan-300 truncate">
+                              Order ID: {activeGatewayLink.link.orderId || activeGatewayLink.link.linkId}
+                            </div>
+                          )}
                           {activeGatewayLink.link.isCombined && (
                             <p className="text-[11px] font-mono text-amber-300">
                               Combined Payment: Principal {formatInr(activeGatewayLink.link.principalOutstanding)} + Bounce Fee {formatInr(activeGatewayLink.link.bounceTotal)}
@@ -1553,24 +1697,49 @@ export default function CheckLoanClient() {
                             )}
                             <span>{copiedLinkId === activeGatewayLink.link.linkId ? "Copied" : "Copy"}</span>
                           </button>
-                          <a
-                            href={activeGatewayLink.link.shortUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Proceed to Cashfree</span>
-                          </a>
+                          {activeGatewayLink.link.paymentSessionId ? (
+                            <button
+                              type="button"
+                              disabled={!cashfreeSdkReady}
+                              onClick={() =>
+                                launchPaymentGateway(
+                                  activeGatewayLink.loanId,
+                                  activeGatewayLink.label,
+                                  activeGatewayLink.link,
+                                  true
+                                )
+                              }
+                              className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Launch Cashfree</span>
+                            </button>
+                          ) : activeGatewayLink.link.shortUrl ? (
+                            <a
+                              href={activeGatewayLink.link.shortUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3.5 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#030508] hover:brightness-110 transition inline-flex items-center gap-1.5"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Proceed to Cashfree</span>
+                            </a>
+                          ) : null}
                           <button
                             type="button"
-                            onClick={() => verifyPaymentLinkById(activeGatewayLink.link.linkId)}
-                            disabled={verifyingLinkId === activeGatewayLink.link.linkId}
+                            onClick={() =>
+                              verifyPaymentLinkById(activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                            }
+                            disabled={
+                              verifyingLinkId === (activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                            }
                             className="px-3 py-1.5 rounded-lg font-mono font-bold text-[11px] bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/35 transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                           >
                             <RefreshCw
                               className={`w-3.5 h-3.5 ${
-                                verifyingLinkId === activeGatewayLink.link.linkId ? "animate-spin" : ""
+                                verifyingLinkId === (activeGatewayLink.link.orderId || activeGatewayLink.link.linkId)
+                                  ? "animate-spin"
+                                  : ""
                               }`}
                             />
                             <span>Verify Status</span>
@@ -1678,13 +1847,13 @@ export default function CheckLoanClient() {
                                     </td>
                                     <td className="py-3 px-3.5">
                                       <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                                        {row.activePaymentLink && !row.activePaymentLink.needsAmountRefresh && (
+                                        {row.activePaymentLink && !row.activePaymentLink.needsAmountRefresh && row.activePaymentLink.shortUrl && (
                                           <a
                                             href={row.activePaymentLink.shortUrl}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={() =>
-                                              handleOpenGatewayUrl(
+                                              launchPaymentGateway(
                                                 row.loanId,
                                                 `EMI #${row.emiNumber}`,
                                                 row.activePaymentLink!,
