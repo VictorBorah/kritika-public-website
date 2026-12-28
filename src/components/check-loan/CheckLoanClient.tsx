@@ -304,6 +304,167 @@ export default function CheckLoanClient() {
     }
   }, []);
 
+  // Direct Checkout Link Mode (?pay_link=ORD_... shared from LMS Repayment Ledger / EMI Details)
+  const [directPayLinkId, setDirectPayLinkId] = useState<string | null>(null);
+  const [directPayLoading, setDirectPayLoading] = useState(false);
+  const [directPayError, setDirectPayError] = useState<string | null>(null);
+  const [directPayVerifying, setDirectPayVerifying] = useState(false);
+  const [directPayCheckoutBusy, setDirectPayCheckoutBusy] = useState(false);
+  const [directPayFeedback, setDirectPayFeedback] = useState<{
+    type: "success" | "info" | "error";
+    message: string;
+  } | null>(null);
+  const [directPayData, setDirectPayData] = useState<{
+    channelProtocol: string;
+    linkId: string;
+    orderId: string;
+    paymentSessionId: string | null;
+    shortUrl: string | null;
+    amount: number;
+    linkScope: string;
+    linkStatus: string;
+    expiresAt: string | null;
+    environment: string;
+    loanId: string;
+    repaymentId: string | null;
+    emiNumber: number | null;
+    dueDate: string | null;
+    planName: string | null;
+    borrowerDisplay: string;
+  } | null>(null);
+
+  const verifyDirectCheckoutLink = async (linkIdRef: string) => {
+    setDirectPayVerifying(true);
+    try {
+      const apiBase = getClientBackendBaseUrl();
+      const res = await fetch(
+        `${apiBase}/api/v1/public/loans/pay/${encodeURIComponent(linkIdRef)}/verify`,
+        { method: "POST" }
+      );
+      const body = await res.json();
+      if (!res.ok || !body?.success || !body?.data) {
+        setDirectPayFeedback({
+          type: "error",
+          message: body?.error || "Unable to verify payment status right now.",
+        });
+        return;
+      }
+      setDirectPayData((prev) =>
+        prev
+          ? {
+              ...prev,
+              linkStatus: body.data.linkStatus,
+            }
+          : prev
+      );
+      if (body.data.paid) {
+        setDirectPayFeedback({
+          type: "success",
+          message: "Payment confirmed via Cashfree! Your installment has been settled cleanly.",
+        });
+      } else {
+        setDirectPayFeedback({
+          type: "info",
+          message: `Current payment link status: ${body.data.linkStatus}. Click Pay Now via Cashfree to complete payment.`,
+        });
+      }
+    } catch (err: any) {
+      setDirectPayFeedback({
+        type: "error",
+        message: err?.message || "Network error while verifying payment status.",
+      });
+    } finally {
+      setDirectPayVerifying(false);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const payLinkParam = params.get("pay_link");
+    if (!payLinkParam || !payLinkParam.trim()) return;
+    const cleanRef = payLinkParam.trim();
+    setDirectPayLinkId(cleanRef);
+    setDirectPayLoading(true);
+    setDirectPayError(null);
+
+    const apiBase = getClientBackendBaseUrl();
+    fetch(`${apiBase}/api/v1/public/loans/pay/${encodeURIComponent(cleanRef)}`)
+      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+      .then(({ ok, j }) => {
+        if (!ok || !j?.success || !j?.data) {
+          setDirectPayError(j?.error || "Payment link not found or expired.");
+          return;
+        }
+        setDirectPayData(j.data);
+        if (j.data.environment) setActiveEnvironment(j.data.environment);
+        if (String(j.data.linkStatus || "").toUpperCase() === "PAID") {
+          setDirectPayFeedback({
+            type: "success",
+            message: "This payment link has already been paid and settled.",
+          });
+        } else if (params.get("verify_link_id") || params.get("order_id")) {
+          verifyDirectCheckoutLink(cleanRef);
+        }
+      })
+      .catch((err: any) => {
+        setDirectPayError(err?.message || "Unable to load payment link details.");
+      })
+      .finally(() => {
+        setDirectPayLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLaunchDirectPayCheckout = async () => {
+    if (!directPayData) return;
+    if (String(directPayData.linkStatus || "").toUpperCase() === "PAID") return;
+
+    const isPgCheckout =
+      directPayData.channelProtocol === "PG_CHECKOUT" || Boolean(directPayData.paymentSessionId);
+    if (isPgCheckout && directPayData.paymentSessionId) {
+      const cf = getCashfreeSdkInstance(directPayData.environment);
+      if (!cf) {
+        setDirectPayFeedback({
+          type: "error",
+          message: "Cashfree Checkout SDK is still loading. Please wait a second and click Pay Now again.",
+        });
+        return;
+      }
+      setDirectPayCheckoutBusy(true);
+      setDirectPayFeedback({
+        type: "info",
+        message: `Opening Cashfree Checkout for ${formatInr(directPayData.amount)}...`,
+      });
+      try {
+        const result = await cf.checkout({
+          paymentSessionId: directPayData.paymentSessionId,
+          redirectTarget: "_modal",
+        });
+        if (result?.error) {
+          setDirectPayFeedback({
+            type: "info",
+            message: "Payment checkout was closed or not completed. Click Pay Now via Cashfree to retry.",
+          });
+        } else if (result?.paymentDetails) {
+          await verifyDirectCheckoutLink(directPayData.orderId || directPayData.linkId);
+        }
+      } catch (err: any) {
+        setDirectPayFeedback({
+          type: "error",
+          message: err?.message || "Unable to launch Cashfree Checkout.",
+        });
+      } finally {
+        setDirectPayCheckoutBusy(false);
+      }
+      return;
+    }
+
+    if (directPayData.shortUrl && typeof window !== "undefined") {
+      window.open(directPayData.shortUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
   const persistPortalSession = (token: string | null, payload: VerifiedCustomerLoansPayload | null, envName: string | null) => {
     if (typeof window === "undefined") return;
     try {
@@ -925,6 +1086,152 @@ export default function CheckLoanClient() {
               <span>Aadhaar &amp; OTP Secured Loan Portal</span>
             </div>
           </div>
+
+          {/* Direct Shared Payment Link Checkout (?pay_link=ORD_...) */}
+          {directPayLinkId && (
+            <div className="rounded-3xl bg-[#070C18]/95 backdrop-blur-xl border border-cyan-500/30 p-6 sm:p-8 shadow-2xl space-y-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-0.5 rounded-full mb-2">
+                    <CreditCard className="w-3 h-3" />
+                    <span>Cashfree Hosted Payment Link</span>
+                    {directPayData?.environment && (
+                      <span className="uppercase opacity-80">• {directPayData.environment}</span>
+                    )}
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                    {directPayData
+                      ? `${directPayData.linkScope === "BOUNCE_ONLY" ? "Bounce Charge Payment" : `EMI #${directPayData.emiNumber || "—"} Payment`} — ${directPayData.loanId}`
+                      : "Loading Payment Link..."}
+                  </h2>
+                  {directPayData && (
+                    <p className="text-xs text-slate-400 mt-1">
+                      Borrower: <span className="text-slate-200 font-semibold">{directPayData.borrowerDisplay}</span>
+                      {directPayData.planName ? ` • ${directPayData.planName}` : ""}
+                      {directPayData.dueDate ? ` • Due ${directPayData.dueDate}` : ""}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirectPayLinkId(null);
+                    setDirectPayData(null);
+                    setDirectPayError(null);
+                    setDirectPayFeedback(null);
+                    if (typeof window !== "undefined") {
+                      const u = new URL(window.location.href);
+                      u.searchParams.delete("pay_link");
+                      u.searchParams.delete("verify_link_id");
+                      window.history.replaceState({}, "", `${u.pathname}${u.search}`);
+                    }
+                  }}
+                  className="text-xs font-mono text-slate-400 hover:text-white inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Full Aadhaar Login</span>
+                </button>
+              </div>
+
+              {directPayLoading && (
+                <div className="flex items-center gap-2 text-xs text-cyan-300 font-mono py-4">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Fetching Cashfree checkout details for {directPayLinkId}...</span>
+                </div>
+              )}
+
+              {directPayError && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5 text-xs text-rose-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{directPayError}</span>
+                </div>
+              )}
+
+              {directPayFeedback && (
+                <div
+                  className={`rounded-xl border p-3.5 text-xs flex items-center gap-2 ${
+                    directPayFeedback.type === "success"
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : directPayFeedback.type === "error"
+                        ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                        : "bg-cyan-500/10 border-cyan-500/30 text-cyan-200"
+                  }`}
+                >
+                  {directPayFeedback.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : directPayFeedback.type === "error" ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{directPayFeedback.message}</span>
+                </div>
+              )}
+
+              {directPayData && !directPayLoading && (
+                <div className="rounded-2xl bg-[#030508] border border-white/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-mono text-slate-400">
+                      Order ID: <span className="text-slate-200">{directPayData.orderId}</span>
+                    </div>
+                    <div className="text-2xl font-black text-emerald-400 font-mono">
+                      {formatInr(directPayData.amount)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                          directPayData.linkStatus === "PAID"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : directPayData.linkStatus === "EXPIRED" || directPayData.linkStatus === "CANCELLED"
+                              ? "bg-rose-500/15 text-rose-400"
+                              : "bg-cyan-500/15 text-cyan-300"
+                        }`}
+                      >
+                        {directPayData.linkStatus}
+                      </span>
+                      {directPayData.expiresAt && (
+                        <span>Expires: {new Date(directPayData.expiresAt).toLocaleString("en-IN")}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={
+                        directPayCheckoutBusy ||
+                        !cashfreeSdkReady ||
+                        directPayData.linkStatus !== "ACTIVE"
+                      }
+                      onClick={handleLaunchDirectPayCheckout}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                    >
+                      {directPayCheckoutBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CreditCard className="w-4 h-4" />
+                      )}
+                      <span>
+                        {directPayData.linkStatus === "PAID"
+                          ? "Already Paid"
+                          : "Pay Now via Cashfree"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={directPayVerifying}
+                      onClick={() => verifyDirectCheckoutLink(directPayData.orderId || directPayData.linkId)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl text-xs font-bold border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${directPayVerifying ? "animate-spin" : ""}`} />
+                      <span>Verify Status</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Primary Heading & Aadhaar Search Card */}
           <div className="rounded-3xl bg-[#070C18]/90 backdrop-blur-xl border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">
