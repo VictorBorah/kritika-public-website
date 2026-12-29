@@ -376,7 +376,7 @@ export default function AdminPage() {
 
   // Format date
   const formatDate = (timestamp: any) => {
-    if (!timestamp) return "—";
+    if (!timestamp) return "-";
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
     return date.toLocaleDateString("en-IN", {
       day: "2-digit",
@@ -1808,7 +1808,7 @@ export default function AdminPage() {
                       : ""}
                   </p>
                   <p className="text-sm font-bold text-slate-900 tracking-wider">
-                    {shippingLabelData.address?.city}, {shippingLabelData.address?.state} —{" "}
+                    {shippingLabelData.address?.city}, {shippingLabelData.address?.state} -{" "}
                     <span className="underline">{shippingLabelData.address?.pincode}</span>
                   </p>
                   <p className="text-xs font-mono font-bold text-slate-900 pt-1">

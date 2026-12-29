@@ -181,7 +181,7 @@ function formatInr(amount: number | null | undefined): string {
 }
 
 function formatDmyDate(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return "-";
   const raw = String(value).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
     const [y, m, d] = raw.slice(0, 10).split("-");
@@ -1101,7 +1101,7 @@ export default function CheckLoanClient() {
                   </div>
                   <h2 className="text-lg sm:text-xl font-bold tracking-tight font-heading text-white">
                     {directPayData
-                      ? `${directPayData.linkScope === "BOUNCE_ONLY" ? "Bounce Charge Payment" : `EMI #${directPayData.emiNumber || "—"} Payment`} — ${directPayData.loanId}`
+                      ? `${directPayData.linkScope === "BOUNCE_ONLY" ? "Bounce Charge Payment" : `EMI #${directPayData.emiNumber || "-"} Payment`} - ${directPayData.loanId}`
                       : "Loading Payment Link..."}
                   </h2>
                   {directPayData && (
@@ -1765,7 +1765,7 @@ export default function CheckLoanClient() {
                                 <>
                                   <span className="text-[11px] font-mono text-slate-300">
                                     {loan.nextEmiPaymentLink?.needsAmountRefresh
-                                      ? "Bounce charge added — refresh & pay combined EMI + Bounce link via Cashfree."
+                                      ? "Bounce charge added - refresh & pay combined EMI + Bounce link via Cashfree."
                                       : "Pay this upcoming EMI in advance via Cashfree (UPI, Card, Netbanking)."}
                                   </span>
                                   <button
@@ -1905,7 +1905,7 @@ export default function CheckLoanClient() {
                           id="entire-repayment-schedule-title"
                           className="text-base sm:text-lg font-bold font-heading text-white"
                         >
-                          Repayment Schedule — {scheduleModalLoanId}
+                          Repayment Schedule - {scheduleModalLoanId}
                         </h2>
                         {activeEnvironment && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">
@@ -2160,7 +2160,7 @@ export default function CheckLoanClient() {
                                             {formatInr(row.unpaidBounceTotal)}
                                           </span>
                                         ) : (
-                                          <span className="text-slate-500">—</span>
+                                          <span className="text-slate-500">-</span>
                                         )}
                                       </td>
                                       <td className="py-3 px-3.5 font-mono whitespace-nowrap">

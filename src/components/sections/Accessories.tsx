@@ -97,7 +97,7 @@ export default function Accessories({ onOpenEnquiry }: AccessoriesProps) {
           </div>
         </motion.div>
 
-        {/* 7 Accessories Grid — Dark Obsidian Background */}
+        {/* 7 Accessories Grid - Dark Obsidian Background */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
           {filtered.map((item, idx) => (
             <motion.div

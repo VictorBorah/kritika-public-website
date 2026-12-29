@@ -204,7 +204,7 @@ export default function Contact() {
             </div>
           </div>
 
-          {/* Right Column: Contact Form — Clean Dark Obsidian */}
+          {/* Right Column: Contact Form - Clean Dark Obsidian */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}

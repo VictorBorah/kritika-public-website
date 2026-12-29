@@ -109,7 +109,7 @@ export const ACCESSORIES_CATALOG: ProductItem[] = [
     shipping: "PAN India Dispatch in 24 Hrs",
     shortDesc: "Multi-color automated cycling 6-LED cabin luminaire with 8 dynamic modes and rugged weatherproof housing.",
     fullDesc: [
-      "AUTOMATIC COLOUR CHANGE: 6 high-output LEDs automatically cycle through multiple vibrant shades — white, cream, yellow, red, and blue — with each switch trigger.",
+      "AUTOMATIC COLOUR CHANGE: 6 high-output LEDs automatically cycle through multiple vibrant shades - white, cream, yellow, red, and blue - with each switch trigger.",
       "WIDE VEHICLE COMPATIBILITY: Built for E-Rickshaws, auto-rickshaws, commercial loaders, and all standard 12V auxiliary DC setups.",
       "WATERPROOF & SHOCK RESISTANT: Hermetically sealed lens and durable ABS casing prevent water ingress and withstand rough road vibration.",
       "SIMPLE TWO-WIRE INSTALL: Standard red and black leads with inline fuse compatibility for rapid cabin mounting."

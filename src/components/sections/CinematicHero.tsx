@@ -561,7 +561,7 @@ export default function CinematicHero({ onOpenEnquiry }: CinematicHeroProps) {
                     </p>
 
                     <p className="text-[11px] xs:text-xs sm:text-base text-slate-300 max-w-xl leading-relaxed font-normal line-clamp-2 xs:line-clamp-none text-center md:text-left mx-auto md:mx-0">
-                      Discover reliable commercial E-Rickshaws, exciting customization accessories, and convenient financing assistance through our associated finance partners — all under one showroom roof.
+                      Discover reliable commercial E-Rickshaws, exciting customization accessories, and convenient financing assistance through our associated finance partners - all under one showroom roof.
                     </p>
 
                     <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 sm:gap-3 pt-0.5 sm:pt-2 w-full md:w-auto">

@@ -120,12 +120,12 @@ export default function RefundsCancellationsPage() {
                 01
               </div>
               <h2 className="text-xl sm:text-2xl font-bold font-heading text-white">
-                1. Financed Products — Strict Non-Refundable &amp; Non-Cancellable Policy
+                1. Financed Products - Strict Non-Refundable &amp; Non-Cancellable Policy
               </h2>
             </div>
             <div className="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed pl-1 sm:pl-12">
               <p>
-                For all products purchased through any financing structure—including third-party financiers (e.g., Chola Finance, Bajaj Finance, NBFC loan providers) or in-house micro-credit facilities provided by Kritika Micro Foundation—<strong>a Refund or a Cancellation is strictly not possible under any circumstances</strong> once the delivery has been effected and the financing documentation has been signed.
+                For all products purchased through any financing structure-including third-party financiers (e.g., Chola Finance, Bajaj Finance, NBFC loan providers) or in-house micro-credit facilities provided by Kritika Micro Foundation-<strong>a Refund or a Cancellation is strictly not possible under any circumstances</strong> once the delivery has been effected and the financing documentation has been signed.
               </p>
               <p>
                 Financing contracts constitute legally binding tripartite credit commitments involving statutory registration, RTO compliance, chassis assignment, and hypothecation endorsements. Once executed, no purchase return or financial reversal can be initiated through dealership channels.

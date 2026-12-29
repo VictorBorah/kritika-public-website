@@ -82,7 +82,7 @@ export default function VehicleShowcase({ onOpenEnquiry }: VehicleShowcaseProps)
           </div>
         </motion.div>
 
-        {/* Featured Vehicle Spotlight Card — Dark Obsidian Background */}
+        {/* Featured Vehicle Spotlight Card - Dark Obsidian Background */}
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -227,7 +227,7 @@ export default function VehicleShowcase({ onOpenEnquiry }: VehicleShowcaseProps)
           </div>
         </motion.div>
 
-        {/* 3 Fleet Cards Grid — Each with Resized Uncropped Tuk-Tuk Image & Lightbox */}
+        {/* 3 Fleet Cards Grid - Each with Resized Uncropped Tuk-Tuk Image & Lightbox */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
           {VEHICLE_MODELS.map((model, idx) => (
             <motion.div

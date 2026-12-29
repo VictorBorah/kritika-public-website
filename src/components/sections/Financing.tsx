@@ -61,7 +61,7 @@ export default function Financing({ onOpenEnquiry }: FinancingProps) {
             </p>
           </motion.div>
 
-          {/* 4-Step Process Strip — Dark Obsidian Background */}
+          {/* 4-Step Process Strip - Dark Obsidian Background */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
             {partnerSteps.map((s, idx) => (
               <motion.div
